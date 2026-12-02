@@ -131,7 +131,8 @@
           "osrm_settings": "OSRM-Routenglättung",
           "vehicle_sensors": "Fahrzeugsensoren",
           "vehicle_settings": "Fahrzeug",
-          "home_tariff_settings": "Heimladetarife"
+          "home_tariff_settings": "Heimladetarife",
+          "parser_profiles": "Parser-Profile"
         },
         "menu_option_descriptions": {
           "general_settings": "Fahrten-, Lade-, Fahrzeug- und Tarifoptionen bearbeiten.",
@@ -141,7 +142,8 @@
           "osrm_settings": "Optionalen lokalen OSRM-Dienst für die Routenglättung einrichten und die Verbindung testen.",
           "vehicle_sensors": "Die von Ford Triplog verwendeten Fahrzeug-Entitäten ändern.",
           "vehicle_settings": "Erkannte Fahrzeugidentität anzeigen und den Fahrzeugnamen ändern.",
-          "home_tariff_settings": "Jahresbezogene Tarifzeiträume für das Laden zuhause verwalten."
+          "home_tariff_settings": "Jahresbezogene Tarifzeiträume für das Laden zuhause verwalten.",
+          "parser_profiles": "Eigene Belegprofile ansehen, bearbeiten und löschen."
         }
       },
       "import_charging_sites": {
@@ -1558,6 +1560,40 @@
         "data": {
           "vehicle_id": "Fahrzeug"
         }
+      },
+      "parser_profiles": {
+        "title": "Parser-Profile",
+        "data": {
+          "profile_id": "Profil"
+        }
+      },
+      "parser_profiles_empty": {
+        "title": "Parser-Profile",
+        "description": "Keine eigenen Parser-Profile vorhanden.",
+        "menu_options": {
+          "settings": "Einstellungen"
+        }
+      },
+      "parser_profile_actions": {
+        "title": "{profile}",
+        "menu_options": {
+          "parser_profile_edit": "Ansehen und bearbeiten",
+          "parser_profile_delete": "Löschen",
+          "parser_profiles": "Parser-Profile"
+        }
+      },
+      "parser_profile_edit": {
+        "title": "Parser-Profil bearbeiten",
+        "data": {
+          "profile_json": "Profilregeln (JSON)"
+        }
+      },
+      "parser_profile_delete": {
+        "title": "Parser-Profil löschen",
+        "description": "Möchtest du {profile} löschen?",
+        "data": {
+          "confirm": "Löschen bestätigen"
+        }
       }
     },
     "error": {
@@ -1652,7 +1688,9 @@
       "cost_invalid_frequency": "Zahlungsintervall ist ungültig.",
       "cost_negative_amount": "Betrag darf nicht negativ sein.",
       "cost_invalid_amount": "Betrag ungültig. Bitte eine Zahl eingeben.",
-      "cost_invalid_duration": "Laufzeit ungültig. Bitte Monate prüfen."
+      "cost_invalid_duration": "Laufzeit ungültig. Bitte Monate prüfen.",
+      "invalid_parser_profile": "Ungültiges Profil. Prüfe Profil-ID, Erkennungsregeln und reguläre Ausdrücke.",
+      "parser_profile_write_failed": "Die Änderung konnte nicht gespeichert werden."
     },
     "abort": {
       "no_financing_contracts": "Keine Finanzierungsverträge vorhanden.",

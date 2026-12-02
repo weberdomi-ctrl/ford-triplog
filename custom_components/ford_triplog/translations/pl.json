@@ -131,7 +131,8 @@
           "osrm_settings": "Wygładzanie trasy OSRM",
           "vehicle_sensors": "Czujniki pojazdu",
           "vehicle_settings": "Pojazd",
-          "home_tariff_settings": "Taryfy ładowania domowego"
+          "home_tariff_settings": "Taryfy ładowania domowego",
+          "parser_profiles": "Parser profiles"
         },
         "menu_option_descriptions": {
           "general_settings": "Edytuj opcje przejazdów, ładowania, pojazdu i taryf.",
@@ -141,7 +142,8 @@
           "osrm_settings": "Skonfiguruj opcjonalną lokalną usługę OSRM do wygładzania trasy i sprawdź połączenie.",
           "vehicle_sensors": "Zmień encje pojazdu używane przez Ford Triplog.",
           "vehicle_settings": "Wyświetl wykrytą tożsamość pojazdu i zmień jego nazwę.",
-          "home_tariff_settings": "Zarządzaj rocznymi okresami taryf ładowania w domu."
+          "home_tariff_settings": "Zarządzaj rocznymi okresami taryf ładowania w domu.",
+          "parser_profiles": "View, edit and delete custom receipt parser profiles."
         }
       },
       "import_charging_sites": {
@@ -1522,6 +1524,40 @@
           "interval_minutes": "Interwał (minuty)",
           "currency": "Waluta"
         }
+      },
+      "parser_profiles": {
+        "title": "Parser profiles",
+        "data": {
+          "profile_id": "Profile"
+        }
+      },
+      "parser_profiles_empty": {
+        "title": "Parser profiles",
+        "description": "There are no custom parser profiles.",
+        "menu_options": {
+          "settings": "Settings"
+        }
+      },
+      "parser_profile_actions": {
+        "title": "{profile}",
+        "menu_options": {
+          "parser_profile_edit": "View and edit",
+          "parser_profile_delete": "Delete",
+          "parser_profiles": "Parser profiles"
+        }
+      },
+      "parser_profile_edit": {
+        "title": "Edit parser profile",
+        "data": {
+          "profile_json": "Profile rules (JSON)"
+        }
+      },
+      "parser_profile_delete": {
+        "title": "Delete parser profile",
+        "description": "Delete {profile}?",
+        "data": {
+          "confirm": "Confirm deletion"
+        }
       }
     },
     "error": {
@@ -1614,7 +1650,9 @@
       "cost_invalid_frequency": "Nieprawidłowa częstotliwość płatności.",
       "cost_negative_amount": "Kwota nie może być ujemna.",
       "cost_invalid_amount": "Nieprawidłowa kwota. Wprowadź liczbę.",
-      "cost_invalid_duration": "Nieprawidłowy okres. Sprawdź liczbę miesięcy."
+      "cost_invalid_duration": "Nieprawidłowy okres. Sprawdź liczbę miesięcy.",
+      "invalid_parser_profile": "Invalid profile. Check its ID, matching rules and regular expressions.",
+      "parser_profile_write_failed": "The change could not be saved."
     },
     "abort": {
       "no_insurance_entries": "Brak wpisów ubezpieczenia.",

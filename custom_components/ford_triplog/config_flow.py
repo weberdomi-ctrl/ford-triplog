@@ -15,7 +15,9 @@ Release: Beta 5 / Release 4
 
 from __future__ import annotations
 
+import json
 import re
+import sqlite3
 from .date_input import parse_user_date, normalize_user_date
 
 import logging
@@ -3945,6 +3947,134 @@ class FordTriplogOptionsFlow(OptionsFlow):
             raise HomeAssistantError("Receipt storage is not initialized")
         return storage
 
+    async def async_step_parser_profiles(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """List custom parser profiles and open the selected profile."""
+        profiles = await self._get_receipt_storage().async_list_user_parser_profiles()
+        if not profiles:
+            return self.async_show_menu(
+                step_id="parser_profiles_empty", menu_options=["settings"]
+            )
+
+        options = [
+            {"value": profile["profile_id"], "label": profile.get("name") or profile["profile_id"]}
+            for profile in profiles
+        ]
+        if user_input is not None:
+            selected_id = user_input["profile_id"]
+            for profile in profiles:
+                if profile["profile_id"] == selected_id:
+                    self._selected_parser_profile = profile
+                    return await self.async_step_parser_profile_actions()
+
+        return self.async_show_form(
+            step_id="parser_profiles",
+            data_schema=vol.Schema(
+                {vol.Required("profile_id"): selector.SelectSelector({"options": options})}
+            ),
+        )
+
+    async def async_step_parser_profile_actions(self, user_input=None) -> ConfigFlowResult:
+        """Show available actions for the selected custom profile."""
+        profile = self._selected_parser_profile
+        return self.async_show_menu(
+            step_id="parser_profile_actions",
+            menu_options=["parser_profile_edit", "parser_profile_delete", "parser_profiles"],
+            description_placeholders={"profile": profile.get("name") or profile["profile_id"]},
+        )
+
+    async def async_step_parser_profile_edit(self, user_input=None) -> ConfigFlowResult:
+        """Display the complete profile and save validated rule edits."""
+        profile = self._selected_parser_profile
+        payload = json.dumps(profile, ensure_ascii=False, indent=2)
+        errors = {}
+        if user_input is not None:
+            payload = user_input["profile_json"]
+            try:
+                updated = json.loads(payload)
+                if (
+                    not isinstance(updated, dict)
+                    or updated.get("profile_id") != profile["profile_id"]
+                    or not isinstance(updated.get("name"), str)
+                    or not updated["name"].strip()
+                    or not isinstance(updated.get("match"), dict)
+                    or not isinstance(updated.get("fields"), dict)
+                ):
+                    raise ValueError("Invalid profile structure")
+
+                match = updated["match"]
+                for key in ("required_contains", "optional_contains"):
+                    terms = match.get(key, [])
+                    if not isinstance(terms, list) or any(
+                        not isinstance(term, str) or not term.strip() for term in terms
+                    ):
+                        raise ValueError("Invalid match terms")
+                if not match.get("required_contains") and not match.get("optional_contains"):
+                    raise ValueError("Missing match terms")
+                if not 0 < float(updated.get("match_threshold", 0.6)) <= 1:
+                    raise ValueError("Invalid match threshold")
+                int(updated.get("priority", 0))
+                for rule in updated["fields"].values():
+                    if not isinstance(rule, dict):
+                        raise ValueError("Invalid field rule")
+                    patterns = rule.get("patterns", [])
+                    if isinstance(patterns, str):
+                        patterns = [patterns]
+                    if not isinstance(patterns, list):
+                        raise ValueError("Invalid field patterns")
+                    for pattern in patterns:
+                        compiled = re.compile(pattern)
+                        if compiled.groups and not rule.get("join_groups"):
+                            if not 0 <= int(rule.get("group", 1)) <= compiled.groups:
+                                raise ValueError("Invalid regex group")
+            except (ValueError, TypeError, OverflowError, re.error):
+                errors["base"] = "invalid_parser_profile"
+            else:
+                try:
+                    await self._get_receipt_storage().async_create_user_parser_profile(updated)
+                except (OSError, sqlite3.Error):
+                    errors["base"] = "parser_profile_write_failed"
+                else:
+                    return await self.async_step_parser_profiles()
+
+        return self.async_show_form(
+            step_id="parser_profile_edit",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("profile_json", default=payload): selector.TextSelector(
+                        selector.TextSelectorConfig(multiline=True)
+                    )
+                }
+            ),
+            errors=errors,
+        )
+
+    async def async_step_parser_profile_delete(self, user_input=None) -> ConfigFlowResult:
+        """Confirm deletion of the selected custom profile."""
+        profile = self._selected_parser_profile
+        errors = {}
+        if user_input is not None:
+            if not user_input.get("confirm"):
+                return await self.async_step_parser_profile_actions()
+            try:
+                await self._get_receipt_storage().async_delete_user_parser_profile(
+                    profile["profile_id"]
+                )
+            except (OSError, sqlite3.Error):
+                errors["base"] = "parser_profile_write_failed"
+            else:
+                return await self.async_step_parser_profiles()
+
+        return self.async_show_form(
+            step_id="parser_profile_delete",
+            data_schema=vol.Schema(
+                {vol.Required("confirm", default=False): selector.BooleanSelector()}
+            ),
+            errors=errors,
+            description_placeholders={"profile": profile.get("name") or profile["profile_id"]},
+        )
+
     async def async_step_receipt_management(
         self,
         user_input: dict[str, Any] | None = None,
@@ -6340,6 +6470,7 @@ class FordTriplogOptionsFlow(OptionsFlow):
                 "route_tracker_settings",
                 "osrm_settings",
                 "ocr_settings",
+                "parser_profiles",
                 "init",
             ],
             description_placeholders={

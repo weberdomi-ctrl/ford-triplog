@@ -131,7 +131,8 @@
           "osrm_settings": "OSRM route smoothing",
           "vehicle_sensors": "Vehicle sensors",
           "vehicle_settings": "Vehicle",
-          "home_tariff_settings": "Home charging tariffs"
+          "home_tariff_settings": "Home charging tariffs",
+          "parser_profiles": "Parser profiles"
         },
         "menu_option_descriptions": {
           "general_settings": "Edit trip, charging, vehicle and tariff options.",
@@ -141,7 +142,8 @@
           "osrm_settings": "Configure the optional local OSRM service for route smoothing and test the connection.",
           "vehicle_sensors": "Change the vehicle entities used by Ford Triplog.",
           "vehicle_settings": "View the detected vehicle identity and change its display name.",
-          "home_tariff_settings": "Manage year-specific home charging tariff periods."
+          "home_tariff_settings": "Manage year-specific home charging tariff periods.",
+          "parser_profiles": "View, edit and delete custom receipt parser profiles."
         }
       },
       "import_charging_sites": {
@@ -1522,6 +1524,40 @@
         "data": {
           "vehicle_id": "Vehicle"
         }
+      },
+      "parser_profiles": {
+        "title": "Parser profiles",
+        "data": {
+          "profile_id": "Profile"
+        }
+      },
+      "parser_profiles_empty": {
+        "title": "Parser profiles",
+        "description": "There are no custom parser profiles.",
+        "menu_options": {
+          "settings": "Settings"
+        }
+      },
+      "parser_profile_actions": {
+        "title": "{profile}",
+        "menu_options": {
+          "parser_profile_edit": "View and edit",
+          "parser_profile_delete": "Delete",
+          "parser_profiles": "Parser profiles"
+        }
+      },
+      "parser_profile_edit": {
+        "title": "Edit parser profile",
+        "data": {
+          "profile_json": "Profile rules (JSON)"
+        }
+      },
+      "parser_profile_delete": {
+        "title": "Delete parser profile",
+        "description": "Delete {profile}?",
+        "data": {
+          "confirm": "Confirm deletion"
+        }
       }
     },
     "error": {
@@ -1610,7 +1646,9 @@
       "expense_both_validity_dates_required": "Both valid from and valid to are required for a validity period.",
       "expense_invalid_validity_range": "Valid to cannot be before valid from.",
       "expense_invalid_odometer": "The odometer value is invalid.",
-      "invalid_tariff": "Invalid or overlapping tariff period"
+      "invalid_tariff": "Invalid or overlapping tariff period",
+      "invalid_parser_profile": "Invalid profile. Check its ID, matching rules and regular expressions.",
+      "parser_profile_write_failed": "The change could not be saved."
     },
     "abort": {
       "no_financing_contracts": "No financing contracts exist.",
