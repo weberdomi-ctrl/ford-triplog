@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from .charge import Charge
 from .const import CONF_JOURNEY_HOME_ZONE, CONF_VEHICLE_ID, STORAGE_DIR
+from .currency import is_currency_code
 from .zone_tariff_storage import ZoneTariffStorage
 
 _LOGGER = logging.getLogger(__name__)
@@ -347,7 +348,7 @@ class FordTriplogChargingCostCalculator:
             return None
         if (row is None or row[0] != "dynamic" or row[2] != charge.external_meter_entity_id
                 or not isinstance(row[1], str) or not row[1].startswith("sensor.")
-                or str(row[3]).upper() not in ("CHF", "EUR")):
+                or not is_currency_code(str(row[3]).upper())):
             return None
         return row[1], str(row[3]).upper()
 

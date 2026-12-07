@@ -43,11 +43,13 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 
 from .countries import COUNTRIES
+from .currency import CONF_DEFAULT_CURRENCY, EUROPEAN_CURRENCIES, is_currency_code
 from .pending_charging_site_storage import PendingChargingSiteStorage
 from .user_charging_site_storage import UserChargingSiteStorage
 from .user_place_storage import (
@@ -7294,7 +7296,7 @@ class FordTriplogOptionsFlow(OptionsFlow):
         if user_input is not None:
             self._zone_tariff_mode = user_input["tariff_mode"]
             if self._zone_tariff_mode == "seasonal":
-                await store.async_save_vehicle(vehicle_id=self._zone_tariff_vehicle_id, zone_id=zone_id, mode="seasonal", currency=current.get("currency", "CHF"))
+                await store.async_save_vehicle(vehicle_id=self._zone_tariff_vehicle_id, zone_id=zone_id, mode="seasonal", currency=current.get("currency") or await self._async_default_currency())
                 return await self.async_step_zone_seasonal_menu()
             return await self.async_step_zone_tariff_values()
         periods = await store.async_load_vehicle_periods(self._zone_tariff_vehicle_id, zone_id) if current.get("mode") == "seasonal" else []
@@ -7347,7 +7349,7 @@ class FordTriplogOptionsFlow(OptionsFlow):
                     energy_sensor=user_input.get("energy_sensor"),
                     energy_meter_mode=user_input.get("energy_meter_mode", "auto"),
                     interval_minutes=int(user_input.get("interval_minutes", 15)),
-                    currency=user_input.get("currency", "CHF"),
+                    currency=user_input["currency"],
                 )
             except (ValueError, TypeError):
                 errors["base"] = "invalid_tariff"
@@ -7375,7 +7377,8 @@ class FordTriplogOptionsFlow(OptionsFlow):
                 ]))
             )
             schema[vol.Required("interval_minutes", default=str(values.get("interval_minutes", 15)))] = selector.SelectSelector(selector.SelectSelectorConfig(options=["5", "15", "30", "60"]))
-        schema[vol.Required("currency", default=values.get("currency", "CHF"))] = selector.SelectSelector(selector.SelectSelectorConfig(options=["CHF", "EUR"]))
+        currency = values.get("currency") or await self._async_default_currency()
+        schema[vol.Required("currency", default=currency)] = self._currency_selector(currency)
         return self.async_show_form(step_id="zone_tariff_values", data_schema=vol.Schema(schema), errors=errors)
 
     async def async_step_zone_seasonal_menu(self, user_input=None) -> ConfigFlowResult:
@@ -7435,11 +7438,12 @@ class FordTriplogOptionsFlow(OptionsFlow):
             else:
                 return await self.async_step_zone_seasonal_menu()
         from datetime import date as _date
+        currency = current["currency"] if current else await self._async_default_currency()
         schema = {
             vol.Required("valid_from", default=_date.fromisoformat(current["valid_from"]) if current else _date.today()): selector.DateSelector(),
             vol.Required("valid_to", default=_date.fromisoformat(current["valid_to"]) if current else _date(_date.today().year, 12, 31)): selector.DateSelector(),
             vol.Required("price_per_kwh", default=float(current["price_per_kwh"]) if current else 0.0): vol.All(vol.Coerce(float), vol.Range(min=0)),
-            vol.Required("currency", default=current["currency"] if current else "CHF"): selector.SelectSelector(selector.SelectSelectorConfig(options=["CHF", "EUR"])),
+            vol.Required("currency", default=currency): self._currency_selector(currency),
         }
         if period_id is not None:
             schema[vol.Optional("delete", default=False)] = selector.BooleanSelector()
@@ -9248,6 +9252,29 @@ class FordTriplogOptionsFlow(OptionsFlow):
         opts=[selector.SelectOptionDict(value=str(x["document_id"]),label=f"{x['original_filename']} · {x['document_type']}") for x in items]
         return self.async_show_form(step_id="vehicle_document_delete",data_schema=vol.Schema({vol.Required("document_id"):selector.SelectSelector(selector.SelectSelectorConfig(options=opts))}))
 
+    def _currency_store(self) -> Store:
+        """Return the shared settings store for all Triplog vehicles."""
+        domain_data = self.hass.data.setdefault(DOMAIN, {})
+        store = domain_data.get("currency_store")
+        if store is None:
+            store = domain_data["currency_store"] = Store(
+                self.hass, 1, f"{DOMAIN}.currency"
+            )
+        return store
+
+    async def _async_default_currency(self) -> str:
+        settings = await self._currency_store().async_load() or {}
+        currency = settings.get(CONF_DEFAULT_CURRENCY) or self.hass.config.currency
+        return currency if is_currency_code(currency) else "CHF"
+
+    @staticmethod
+    def _currency_selector(current: str) -> selector.SelectSelector:
+        return selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=sorted(set(EUROPEAN_CURRENCIES) | {current})
+            )
+        )
+
     async def async_step_general_settings(
         self,
         user_input: dict[str, Any] | None = None,
@@ -9257,7 +9284,12 @@ class FordTriplogOptionsFlow(OptionsFlow):
         context_entry = self._get_context_config_entry()
         context_config = self._get_context_config()
 
+        default_currency = await self._async_default_currency()
         if user_input is not None:
+            user_input = dict(user_input)
+            currency = user_input.pop(CONF_DEFAULT_CURRENCY, default_currency)
+            if is_currency_code(currency):
+                await self._currency_store().async_save({CONF_DEFAULT_CURRENCY: currency})
             updated_options = dict(context_entry.options)
             updated_options.update(user_input)
 
@@ -9270,7 +9302,10 @@ class FordTriplogOptionsFlow(OptionsFlow):
         return self.async_show_form(
             step_id="general_settings",
             data_schema=self.add_suggested_values_to_schema(
-                self._build_options_schema(),
+                self._build_options_schema().extend(
+                    {vol.Required(CONF_DEFAULT_CURRENCY, default=default_currency):
+                     self._currency_selector(default_currency)}
+                ),
                 context_config,
             ),
         )

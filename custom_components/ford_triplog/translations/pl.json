@@ -702,6 +702,7 @@
         "title": "Ustawienia ogólne",
         "description": "Skonfiguruj ogólne ustawienia Ford Triplog.",
         "data": {
+          "default_currency": "Waluta domyślna",
           "smart_trip": "Włącz Smart Trip",
           "smart_trip_timeout": "Limit czasu Smart Trip (sekundy)",
           "charging_site_country": "Kraj bazy lokalizacji ładowania",
