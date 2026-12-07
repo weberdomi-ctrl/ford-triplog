@@ -688,6 +688,8 @@
         "title": "Route Tracker position source",
         "description": "Configure the entities for the selected position source: {source_type}.",
         "data": {
+          "route_device_tracker_entity": "Primary GPS tracker",
+          "route_secondary_device_tracker_entity": "Secondary GPS tracker",
           "route_latitude_entity": "Latitude sensor",
           "route_longitude_entity": "Longitude sensor",
           "route_geocoded_entity": "Geocoded location sensor"
@@ -1609,6 +1611,7 @@
       "export_failed": "The CSV export could not be created. Check the Home Assistant log for more details.",
       "charge_delete_failed": "The charging session could not be deleted completely.",
       "charge_not_suspicious": "This charging session does not meet the criteria for safe deletion.",
+      "duplicate_route_tracker": "Select two different GPS trackers.",
       "ford_triplog_entity_not_allowed": "Ford Triplog entities cannot be used as a data source.",
       "route_rebuild_confirmation_required": "The action must be confirmed.",
       "route_rebuild_failed": "The route maintenance action could not be completed. Check the Home Assistant log for details.",

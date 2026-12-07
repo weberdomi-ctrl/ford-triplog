@@ -688,6 +688,8 @@
         "title": "Źródło pozycji rejestratora trasy",
         "description": "Skonfiguruj encje dla wybranego źródła pozycji: {source_type}.",
         "data": {
+          "route_device_tracker_entity": "Primary GPS tracker",
+          "route_secondary_device_tracker_entity": "Secondary GPS tracker",
           "route_latitude_entity": "Sensor szerokości geograficznej",
           "route_longitude_entity": "Sensor długości geograficznej",
           "route_geocoded_entity": "Czujnik geokodowanej lokalizacji"
@@ -1608,6 +1610,7 @@
       "export_failed": "Nie udało się utworzyć eksportu CSV. Sprawdź dziennik Home Assistant, aby uzyskać więcej informacji.",
       "charge_delete_failed": "Nie udało się całkowicie usunąć sesji ładowania.",
       "charge_not_suspicious": "Ta sesja ładowania nie spełnia kryteriów bezpiecznego usunięcia.",
+      "duplicate_route_tracker": "Select two different GPS trackers.",
       "ford_triplog_entity_not_allowed": "Encje Ford Triplog nie mogą być używane jako źródło danych.",
       "route_rebuild_confirmation_required": "Działanie musi zostać potwierdzone.",
       "route_rebuild_failed": "Nie udało się zakończyć konserwacji tras. Sprawdź dziennik Home Assistant, aby uzyskać szczegóły.",

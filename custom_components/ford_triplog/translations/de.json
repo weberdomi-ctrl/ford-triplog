@@ -688,6 +688,8 @@
         "title": "Positionsquelle des Routen-Trackers",
         "description": "Konfiguriere die Entitäten für die ausgewählte Positionsquelle: {source_type}.",
         "data": {
+          "route_device_tracker_entity": "Primärer GPS-Tracker",
+          "route_secondary_device_tracker_entity": "Zweiter GPS-Tracker",
           "route_latitude_entity": "Breitengrad-Sensor",
           "route_longitude_entity": "Längengrad-Sensor",
           "route_geocoded_entity": "Geocoded-Location-Sensor"
@@ -1645,6 +1647,7 @@
       "export_failed": "Der CSV-Export konnte nicht erstellt werden. Prüfe das Home-Assistant-Protokoll für weitere Details.",
       "charge_delete_failed": "Der Ladevorgang konnte nicht vollständig gelöscht werden.",
       "charge_not_suspicious": "Dieser Ladevorgang erfüllt die Kriterien für eine sichere Löschung nicht.",
+      "duplicate_route_tracker": "Wähle zwei verschiedene GPS-Tracker.",
       "ford_triplog_entity_not_allowed": "Ford-Triplog-Entitäten können nicht als Datenquelle verwendet werden.",
       "route_rebuild_confirmation_required": "Die Aktion muss bestätigt werden.",
       "route_rebuild_failed": "Die Routen-Wartung konnte nicht abgeschlossen werden. Prüfe das Home-Assistant-Protokoll für Details.",

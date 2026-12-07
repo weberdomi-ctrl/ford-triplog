@@ -219,6 +219,7 @@ class FordTriplogRouteStorage:
         osrm_match_status: str | None = None,
         osrm_match_reason: str | None = None,
         notify: bool = True,
+        tracker_candidates: dict[str, list[dict[str, Any]]] | None = None,
     ) -> None:
         """Atomically save one route file."""
 
@@ -230,6 +231,7 @@ class FordTriplogRouteStorage:
             "created_at": created_at,
             "updated_at": dt_util.now().isoformat(),
             "points": points,
+            "tracker_candidates": tracker_candidates,
             "matched_route": matched_route,
             "osrm_match_status": osrm_match_status,
             "osrm_match_reason": osrm_match_reason,

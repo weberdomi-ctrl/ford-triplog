@@ -131,6 +131,7 @@ from .const import (
     CONF_ROUTE_LONGITUDE_ENTITY,
     CONF_ROUTE_GEOCODED_ENTITY,
     CONF_ROUTE_DEVICE_TRACKER_ENTITY,
+    CONF_ROUTE_SECONDARY_DEVICE_TRACKER_ENTITY,
     ROUTE_SOURCE_ABRP,
     ROUTE_SOURCE_HA_GEOCODED,
     ROUTE_SOURCE_HA_DEVICE_TRACKER,
@@ -6934,13 +6935,18 @@ class FordTriplogOptionsFlow(OptionsFlow):
             if source_type == ROUTE_SOURCE_HA_GEOCODED:
                 route_keys = (CONF_ROUTE_GEOCODED_ENTITY,)
             elif source_type == ROUTE_SOURCE_HA_DEVICE_TRACKER:
-                route_keys = (CONF_ROUTE_DEVICE_TRACKER_ENTITY,)
+                route_keys = (CONF_ROUTE_DEVICE_TRACKER_ENTITY, CONF_ROUTE_SECONDARY_DEVICE_TRACKER_ENTITY)
             else:
                 route_keys = (
                     CONF_ROUTE_LATITUDE_ENTITY,
                     CONF_ROUTE_LONGITUDE_ENTITY,
                 )
-            if _contains_ford_triplog_input(self.hass, user_input, route_keys):
+            if (
+                source_type == ROUTE_SOURCE_HA_DEVICE_TRACKER
+                and user_input.get(CONF_ROUTE_SECONDARY_DEVICE_TRACKER_ENTITY) == user_input[CONF_ROUTE_DEVICE_TRACKER_ENTITY]
+            ):
+                errors["base"] = "duplicate_route_tracker"
+            elif _contains_ford_triplog_input(self.hass, user_input, route_keys):
                 errors["base"] = "ford_triplog_entity_not_allowed"
             else:
                 updated_options = dict(context_entry.options)
@@ -6972,6 +6978,10 @@ class FordTriplogOptionsFlow(OptionsFlow):
                     updated_options.pop(CONF_ROUTE_LONGITUDE_ENTITY, None)
                     updated_options.pop(CONF_ROUTE_GEOCODED_ENTITY, None)
 
+                updated_options[CONF_ROUTE_SECONDARY_DEVICE_TRACKER_ENTITY] = (
+                    user_input.get(CONF_ROUTE_SECONDARY_DEVICE_TRACKER_ENTITY)
+                    if source_type == ROUTE_SOURCE_HA_DEVICE_TRACKER else None
+                )
                 self.hass.config_entries.async_update_entry(
                     context_entry,
                     options=updated_options,
@@ -7006,6 +7016,15 @@ class FordTriplogOptionsFlow(OptionsFlow):
                         default=context_config.get(
                             CONF_ROUTE_DEVICE_TRACKER_ENTITY,
                         ),
+                    ): selector.EntitySelector(
+                        selector.EntitySelectorConfig(
+                            domain="device_tracker",
+                            exclude_entities=blocked_trackers,
+                        )
+                    ),
+                    vol.Optional(
+                        CONF_ROUTE_SECONDARY_DEVICE_TRACKER_ENTITY,
+                        description={"suggested_value": context_config.get(CONF_ROUTE_SECONDARY_DEVICE_TRACKER_ENTITY)},
                     ): selector.EntitySelector(
                         selector.EntitySelectorConfig(
                             domain="device_tracker",

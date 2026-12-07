@@ -103,6 +103,7 @@ CONF_ROUTE_LATITUDE_ENTITY: Final = "route_latitude_entity"
 CONF_ROUTE_LONGITUDE_ENTITY: Final = "route_longitude_entity"
 CONF_ROUTE_GEOCODED_ENTITY: Final = "route_geocoded_entity"
 CONF_ROUTE_DEVICE_TRACKER_ENTITY: Final = "route_device_tracker_entity"
+CONF_ROUTE_SECONDARY_DEVICE_TRACKER_ENTITY: Final = "route_secondary_device_tracker_entity"
 
 ROUTE_SOURCE_ABRP: Final = "abrp"
 ROUTE_SOURCE_HA_GEOCODED: Final = "ha_geocoded"
