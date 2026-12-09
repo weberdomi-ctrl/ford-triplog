@@ -787,23 +787,42 @@ class FordTriplogRouteTracker:
                 self._debounce_task.cancel()
             self._debounce_task = None
 
-    def get_last_point(self) -> dict[str, Any] | None:
-        """Return the latest recorded raw route point."""
+    def get_last_point(
+        self, *, end_state: dict[str, Any] | None = None, end_time: datetime | None = None,
+    ) -> dict[str, Any] | None:
+        """Return the latest raw point eligible for this vehicle endpoint."""
+        points = self.get_recent_points(1, end_state=end_state, end_time=end_time)
+        return points[0] if points else None
 
-        if self._uses_two_trackers() or not self.points:
-            return None
+    def get_recent_points(
+        self, limit: int = 8, *,
+        end_state: dict[str, Any] | None = None,
+        end_time: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return a bounded tail from one recorded source, never live phone GPS.
 
-        return dict(self.points[-1])
-
-    def get_recent_points(self, limit: int = 8) -> list[dict[str, Any]]:
-        """Return a bounded copy of the final points of the current trip.
-
-        The parking validator uses the last two phone fixes to corroborate a
-        stationary parking location. Never fetch post-pause device location.
+        In dual mode the phone has to match both vehicle endpoints, just as
+        for the map. Without an endpoint, do not guess which phone travelled.
         """
-        if self._uses_two_trackers() or limit <= 0:
+        if limit <= 0:
             return []
-        return [dict(point) for point in self.points[-min(limit, 8):]]
+        points = self.points
+        if self._uses_two_trackers():
+            trip_id = self.active_trip_id or self.paused_trip_id
+            if (not trip_id or self._source_rejected_trip_id == trip_id
+                    or not points or end_state is None or end_time is None):
+                return []
+            coords = self._coordinate_from_point(end_state)
+            if coords is None:
+                return []
+            latitude, longitude = coords
+            if not (abs(latitude) <= 90 and abs(longitude) <= 180):
+                return []
+            end = dict(latitude=latitude, longitude=longitude, timestamp=end_time.isoformat())
+            _, points = self._select_tracker_candidate(
+                self._tracker_candidates, points[0], end, self._source_entities(),
+            )
+        return [dict(point) for point in points[-min(limit, 8):]]
 
     @staticmethod
     def _coordinate_from_point(
