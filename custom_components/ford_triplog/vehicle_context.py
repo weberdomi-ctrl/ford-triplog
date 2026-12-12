@@ -21,6 +21,7 @@ from .const import (
 
 VEHICLE_CONTEXT_KEY = "vehicle_context_id"
 VEHICLE_CONTEXT_MANUAL_KEY = "vehicle_context_manual"
+VEHICLE_CONTEXT_RESTORE_KEY = "vehicle_context_restore"
 
 
 def _domain_data(hass: HomeAssistant) -> dict[str, Any]:
@@ -251,6 +252,20 @@ def ensure_vehicle_context(
 
     domain_data = _domain_data(hass)
     manual = bool(domain_data.get(VEHICLE_CONTEXT_MANUAL_KEY, False))
+
+    # The vehicle selected before the last restart may load after the
+    # shared select entity restored it. Apply it as soon as it is loaded.
+    pending = domain_data.get(VEHICLE_CONTEXT_RESTORE_KEY)
+    if not manual and pending is not None:
+        try:
+            pending_id = int(pending)
+        except (TypeError, ValueError):
+            domain_data.pop(VEHICLE_CONTEXT_RESTORE_KEY, None)
+        else:
+            if get_vehicle_runtime(hass, pending_id) is not None:
+                domain_data.pop(VEHICLE_CONTEXT_RESTORE_KEY, None)
+                return set_selected_vehicle_id(hass, pending_id)
+
     selected = get_selected_vehicle_id(hass, fallback=vehicle_id)
 
     # During startup ConfigEntries are not guaranteed to load in vehicle-id
@@ -264,6 +279,29 @@ def ensure_vehicle_context(
 
     return int(selected if selected is not None else vehicle_id)
 
+
+
+def restore_selected_vehicle_id(hass: HomeAssistant, vehicle_id: Any) -> bool:
+    """Restore the vehicle that was selected before Home Assistant restarted.
+
+    Applies it immediately when that vehicle is already loaded, otherwise
+    remembers it until ensure_vehicle_context() sees the vehicle load. A
+    choice the user made in this runtime always wins.
+    """
+
+    domain_data = _domain_data(hass)
+    if domain_data.get(VEHICLE_CONTEXT_MANUAL_KEY):
+        return False
+    try:
+        restored_id = int(vehicle_id)
+    except (TypeError, ValueError):
+        return False
+    if get_vehicle_runtime(hass, restored_id) is None:
+        domain_data[VEHICLE_CONTEXT_RESTORE_KEY] = restored_id
+        return False
+    domain_data.pop(VEHICLE_CONTEXT_RESTORE_KEY, None)
+    set_selected_vehicle_id(hass, restored_id)
+    return True
 
 
 def notify_vehicle_list_updated(hass: HomeAssistant) -> None:

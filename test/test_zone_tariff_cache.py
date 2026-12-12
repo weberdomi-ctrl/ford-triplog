@@ -21,29 +21,26 @@ SRC = Path(__file__).resolve().parents[1] / "custom_components" / "ford_triplog"
 
 
 def _install_stubs() -> None:
-    if "homeassistant" in sys.modules and not getattr(
-        sys.modules["homeassistant"], "_ft_stub", False
-    ):
-        return
-    ha = types.ModuleType("homeassistant")
-    ha._ft_stub = True
-    core = types.ModuleType("homeassistant.core")
-    core.HomeAssistant = object
-    util = types.ModuleType("homeassistant.util")
-    dt = types.ModuleType("homeassistant.util.dt")
-    dt.UTC = timezone.utc
-    dt.parse_datetime = lambda value: datetime.fromisoformat(value)
-    dt.as_local = lambda value: value
+    """Add only the stubs that are missing, so test modules can coexist."""
+
+    def ensure(name: str) -> types.ModuleType:
+        module = sys.modules.get(name)
+        if module is None:
+            module = types.ModuleType(name)
+            sys.modules[name] = module
+        return module
+
+    ensure("homeassistant")
+    core = ensure("homeassistant.core")
+    if not hasattr(core, "HomeAssistant"):
+        core.HomeAssistant = object
+    util = ensure("homeassistant.util")
+    dt = ensure("homeassistant.util.dt")
+    if not hasattr(dt, "parse_datetime"):
+        dt.UTC = timezone.utc
+        dt.parse_datetime = lambda value: datetime.fromisoformat(value)
+        dt.as_local = lambda value: value
     util.dt = dt
-    ha.core, ha.util = core, util
-    sys.modules.update(
-        {
-            "homeassistant": ha,
-            "homeassistant.core": core,
-            "homeassistant.util": util,
-            "homeassistant.util.dt": dt,
-        }
-    )
     # Import component modules without running the integration __init__.
     pkg = types.ModuleType("ft_cache_pkg")
     pkg.__path__ = [str(SRC)]
