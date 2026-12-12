@@ -90,6 +90,9 @@ const STYLE = `
   main { margin: auto; max-width: 84rem; padding: 0 1rem 2rem; }
   header { display: flex; align-items: center; gap: .5rem; min-height: 56px; }
   header h1 { flex: 1; }
+  .vehicle-picture { height: 64px; max-width: 12rem; object-fit: contain; margin-block: .25rem; }
+  .vehicle-picture[hidden] { display: none; }
+  @media (max-width: 600px) { .vehicle-picture { height: 40px; max-width: 7rem; } }
   h1 { font-size: 1.5rem; font-weight: 500; margin: 0; }
   h2 { font-size: 1rem; font-weight: 500; margin: 0; }
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .25rem 0 1rem; }
@@ -185,6 +188,7 @@ class FordTriplogLogbook extends HTMLElement {
     this._hass = value;
     if (this.mapMode === "auto" && wasDark !== value?.themes?.darkMode) this.updateBasemap();
     if (this.isConnected && !this.main) this.start();
+    this.updatePicture();
   }
 
   set narrow(value) {
@@ -220,8 +224,12 @@ class FordTriplogLogbook extends HTMLElement {
     this.menu = element("ha-menu-button");
     this.menu.hass = this._hass;
     this.menu.narrow = this._narrow;
+    this.picture = element("img", null, "vehicle-picture");
+    this.picture.alt = "";
+    this.picture.hidden = true;
+    this.picture.addEventListener("error", () => { this.picture.hidden = true; });
     header.append(
-      this.menu, element("h1", "Triplog"),
+      this.menu, element("h1", "Triplog"), this.picture,
       this.iconButton("mdi:refresh", this.t("Refresh", "Aktualisieren"), () => this.load()),
     );
 
@@ -275,6 +283,24 @@ class FordTriplogLogbook extends HTMLElement {
     });
     root.append(style, mapStyle, this.main);
     this.load();
+  }
+
+  // The image URL carries an access token that Home Assistant rotates,
+  // so read it from the live state whenever hass updates.
+  updatePicture() {
+    if (!this.picture) return;
+    const url = this.pictureEntity
+      ? this._hass?.states?.[this.pictureEntity]?.attributes?.entity_picture : null;
+    if (!url) {
+      this.picture.hidden = true;
+      this.picture.removeAttribute("src");
+      return;
+    }
+    if (this.picture.getAttribute("src") !== url) {
+      this.picture.hidden = false;
+      this.picture.src = url;
+    }
+    this.picture.alt = this.vehicle?.selectedOptions?.[0]?.textContent ?? "";
   }
 
   t(english, german) {
@@ -348,6 +374,8 @@ class FordTriplogLogbook extends HTMLElement {
       }
       this.vehicle.value = data.entry_id ?? "";
       this.day.value = data.date;
+      this.pictureEntity = data.vehicle_picture_entity ?? null;
+      this.updatePicture();
       this.status.textContent = "";
       this.assignTripColors(data.rows);
       this.renderSummary(data.rows);
