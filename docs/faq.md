@@ -55,7 +55,7 @@ Other Ford EVs may work as long as they are supported by the FordPass integratio
 
 ## How do I install Ford Triplog?
 
-Install it through HACS.
+Install it through the Home Assistant Marketplace (**Settings → Marketplace**, Home Assistant 2026.11 or newer) or through HACS on older versions.
 
 See:
 
@@ -67,9 +67,7 @@ docs/installation.md
 
 ## Do I need HACS?
 
-Yes.
-
-Ford Triplog is distributed through HACS.
+Not on Home Assistant 2026.11 or newer: HACS is built in there as the Marketplace. On Home Assistant 2026.6 to 2026.10, install HACS first.
 
 ---
 

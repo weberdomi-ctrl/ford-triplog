@@ -93,6 +93,24 @@ After the download:
 
 ---
 
+# Triplog Panel Map
+
+The map in the **Triplog** sidebar panel is drawn in your browser. While it is
+shown, your browser loads:
+
+- the MapLibre map library from jsDelivr (`cdn.jsdelivr.net`),
+- map tiles from OpenFreeMap (`tiles.openfreemap.org`),
+- for **Aerial imagery (Switzerland)**, tiles from swisstopo (`wmts.geo.admin.ch`).
+
+These services receive your browser's IP address and the tiles being
+requested. Because the map is centred on the displayed route, the requested
+tiles reveal the approximate area of that route. The route coordinates
+themselves are not sent; the route line is drawn locally in the browser. The
+rest of the panel, including the timeline and statistics, works without these
+services.
+
+---
+
 # Reverse Geocoding
 
 If enabled, reverse geocoding may be used when no charging location can be identified.
@@ -222,6 +240,7 @@ Only for:
 - FordPass communication
 - Downloading OpenStreetMap charging databases
 - Optional reverse geocoding
+- The map in the Triplog panel (see below)
 
 Normal trip recording, charging detection and statistics operate locally.
 

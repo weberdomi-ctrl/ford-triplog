@@ -13,7 +13,7 @@ charging session, as well as lifetime statistics.
 
 ## Shared dashboard entities in multi-vehicle installations
 
-Ford Triplog creates one shared group of sensor, binary-sensor and select entities, even when more than one vehicle is configured. Their readings follow the active vehicle selected by the shared vehicle selector. Their entity IDs are not duplicated for every vehicle.
+Ford Triplog creates one shared group of sensor, binary-sensor and select entities, even when more than one vehicle is configured. Their readings follow the active vehicle selected by the shared vehicle selector. Their entity IDs are not duplicated for every vehicle. Since 2.8.0 the selector keeps its vehicle across Home Assistant restarts.
 
 The shared entity group is owned by one loaded ConfigEntry; its internal SQLite `vehicle_id` does **not** have to be 1. In particular, a fresh installation with a single real vehicle assigned ID 2 should still create the shared sensors.
 

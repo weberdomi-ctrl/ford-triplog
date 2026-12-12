@@ -30,15 +30,14 @@
 Ford Triplog is a Home Assistant custom integration that automatically
 records trips and charging sessions of your Ford electric vehicles.
 
-Ford Triplog remains Ford-focused. Version 2.6 builds on the production
-multi-vehicle architecture from 2.5 and adds vehicle master data, documents,
-warranty tracking, a per-vehicle cost/TCO module and SQLite-backed configuration
-recovery. Each configured vehicle keeps its own local Trips, charging sessions,
-Journeys, Routes, costs and related history while the shared dashboard entities
-can switch between loaded vehicles.
+Ford Triplog remains Ford-focused. It supports several vehicles in one
+installation: each configured vehicle keeps its own local Trips, charging
+sessions, Journeys, Routes, costs, documents and related history, while the
+shared dashboard entities and the **Triplog** sidebar panel switch between
+loaded vehicles.
 
-For Ford Triplog 2.5, Ford Connect is the recommended vehicle data source.
-Compatible FordPass entities can still be used where available.
+Ford Connect is the recommended vehicle data source. Compatible FordPass
+entities and other entity-based vehicle sources can be used where available.
 
 All data is stored locally inside Home Assistant.
 
@@ -50,25 +49,23 @@ Your data always remains under your control.
 
 ------------------------------------------------------------------------
 
-## Version 2.7.0 — Stable (Build 27039)
+## Version 2.8.0 — Stable (Build 28011)
 
-Ford Triplog 2.7.0 includes dynamic charging tariffs, route export, stronger parking GPS protection, improved OSRM matching, corrected charging pause/unplug timing, and reliable shared Home Assistant entities on fresh single-vehicle installations.
+Ford Triplog 2.8.0 adds the **Triplog sidebar panel** with a day timeline, journey map and live charging row, an optional **second phone** for the Route Tracker, **European currencies** and pence price sensors for home tariffs, and management of **custom receipt parser profiles**. The selected vehicle now survives Home Assistant restarts.
 
-Shared dashboard entities are created **once per installation** by a loaded Ford Triplog ConfigEntry. The owner need not have SQLite `vehicle_id=1`; a fresh installation may legitimately start at ID 2. Do not renumber stored vehicle IDs.
+Back up your Home Assistant configuration and the Ford Triplog SQLite database before upgrading. After the upgrade, reload the Triplog panel once without cache (Ctrl+F5).
 
-Use the stable `2.7.0` GitHub release in HACS once published, and back up your Home Assistant configuration and Ford Triplog SQLite database before upgrading.
-
-- [Stable 2.7.0 release notes](RELEASE_2.7.0.md)
+- [Stable 2.8.0 release notes](RELEASE_2.8.0.md)
 - [Installation / upgrade instructions](docs/installation.md)
 - [Configuration](docs/configuration.md)
-- [Dynamic charging tariff reference (original beta guide)](docs/dynamic_charging_tariffs_2_7_beta.md)
+- [Dynamic charging tariff guide](docs/dynamic_charging_tariffs_2_7_beta.md)
 - [Earlier release notes](RELEASE_NOTES.md)
 
 # Features
 
 ## 🚙 Multi-Vehicle Support
 
-Ford Triplog 2.6 supports multiple configured vehicles in one local Triplog database.
+Ford Triplog supports multiple configured vehicles in one local Triplog database.
 
 Features include:
 
@@ -76,7 +73,7 @@ Features include:
 - VIN/device-based vehicle identity discovery where available
 - Vehicle-scoped Trips, charging sessions, Journeys and Routes
 - Vehicle-scoped current/last state and related metadata
-- Shared Ford Triplog vehicle selector for dashboard/history context
+- Shared Ford Triplog vehicle selector for dashboard/history context, restored after a Home Assistant restart
 - Vehicle-aware options and manual actions
 - Existing dashboard entity IDs remain stable instead of being duplicated for every vehicle
 - Existing pre-2.5 data is migrated to the original vehicle automatically
@@ -172,6 +169,7 @@ Features include:
 - Support for ABRP latitude/longitude entities
 - Support for Home Assistant Companion App Geocoded Location
 - Direct Home Assistant `device_tracker` GPS support
+- Optional secondary GPS tracker per vehicle, for example a second driver's phone
 - High-accuracy Companion App route recording when the selected tracker provides frequent updates
 - Persistent route storage
 - Smart Trip pause and resume support
@@ -186,6 +184,8 @@ Features include:
 - Raw GPS points are always preserved
 - Vehicle/auxiliary-GPS consistency guard at Trip completion
 - Detached phone/device-tracker routes are discarded when they disagree with vehicle GPS by more than 250 m
+
+With two phones, both are recorded during a drive. At the end, the primary phone is checked first, then the secondary one; the first trace that moved and matches the vehicle's start and end within 250 m is used. A phone left at home is therefore ignored.
 
 Route tracking is optional and independent from the normal Ford Triplog vehicle tracker.
 When the auxiliary Route Tracker is not travelling with the vehicle, Ford Triplog keeps the vehicle GPS authoritative instead of storing an implausible phantom route.
@@ -231,7 +231,9 @@ Automatically records every charging session including:
 - Journey integration
 - Charging station recognition
 - Manual charging cost editor
-- Seasonal home charging tariffs
+- Fixed, seasonal and dynamic home charging tariffs
+- European currencies with a default currency for new tariffs
+- Dynamic price sensors in `<CURRENCY>/kWh`, `ct/kWh` (EUR), `Rp/kWh` (CHF) and `p/kWh` (GBP)
 - Energy billed by charging provider
 - Charging loss calculation
 - Energy delivered vs. billed
@@ -262,7 +264,7 @@ Features include:
 - Open charging and pause receipts from the History dashboard
 - Delete receipts
 - OCR integration (optional)
-- User parser profiles
+- User parser profiles, created from a receipt and managed under **Settings → Parser profiles** (view, edit, delete)
 - Automatic charging data extraction
 
 ------------------------------------------------------------------------
@@ -329,7 +331,7 @@ Ford Triplog continuously maintains:
 
 ## 💰 Vehicle Costs & TCO
 
-Ford Triplog 2.6 adds a vehicle-scoped operating-cost and Total Cost of Ownership (TCO) module.
+Ford Triplog provides a vehicle-scoped operating-cost and Total Cost of Ownership (TCO) module.
 
 Cost areas include:
 
@@ -364,7 +366,7 @@ Charging costs are not calculated a second time. Ford Triplog reuses the stored 
 
 ## 📄 Vehicle Data, Documents & Warranty
 
-Ford Triplog 2.6 can store vehicle master data and related documents independently for each vehicle.
+Ford Triplog can store vehicle master data and related documents independently for each vehicle.
 
 Supported master data includes:
 
@@ -392,7 +394,7 @@ The vehicle-details sensor combines stored master data, the live odometer where 
 
 ## 🛟 Configuration Recovery
 
-Ford Triplog 2.6 stores a recovery snapshot of each successfully loaded vehicle ConfigEntry in SQLite.
+Ford Triplog stores a recovery snapshot of each successfully loaded vehicle ConfigEntry in SQLite.
 
 The snapshot contains the vehicle's source-entity mapping and relevant per-vehicle options. The Home Assistant ConfigEntry remains the live configuration; the SQLite copy is a recovery template only.
 
@@ -403,7 +405,7 @@ Global home tariffs are not duplicated into these snapshots, and automatically d
 ------------------------------------------------------------------------
 ## 📍 User-defined Places
 
-Ford Triplog 2.4 adds reusable places for automatically enriching Journey pauses.
+Ford Triplog supports reusable places for automatically enriching Journey pauses.
 
 A user-defined place can contain:
 
@@ -422,7 +424,7 @@ Manual pause edits retain priority over automatically resolved place data.
 
 ## ♻️ Recuperation and Monthly Statistics
 
-Ford Triplog 2.4 extends energy and reporting data with SOC-based net recuperation and monthly summaries.
+Ford Triplog extends energy and reporting data with SOC-based net recuperation and monthly summaries.
 
 New statistics include:
 
@@ -446,7 +448,7 @@ Recuperation values represent the net SOC gain over a complete Trip. They are no
 
 ## 📡 Vehicle Source Health
 
-Ford Triplog 2.4 monitors the configured live vehicle-data source.
+Ford Triplog monitors the configured live vehicle-data source.
 
 The source-health model distinguishes between:
 
@@ -491,7 +493,7 @@ Ford Triplog includes guarded maintenance functions for stored history.
 
 ## 🗃️ Local SQLite Storage
 
-Ford Triplog 2.6 continues to use the SQLite-only storage architecture completed in 2.3 and extends it with vehicle-scoped cost, document and recovery data.
+Ford Triplog uses a local SQLite-only storage architecture with vehicle-scoped history, cost, document and recovery data.
 
 SQLite is the sole productive Ford Triplog datastore.
 
@@ -527,7 +529,7 @@ writing every individual GPS point directly to SQLite.
 # Requirements
 
 - Home Assistant 2026.6 or newer
-- HACS
+- The Home Assistant Marketplace (Home Assistant 2026.11 or newer) or HACS (older versions)
 - A compatible vehicle data integration exposing the required Home Assistant entities
   - Ford Connect is recommended for Ford vehicles
   - FordPass can be used where compatible entities are available
@@ -538,7 +540,7 @@ writing every individual GPS point directly to SQLite.
 
 # Installation
 
-Ford Triplog is installed through HACS.
+Ford Triplog is installed through the Home Assistant Marketplace (**Settings → Marketplace**, Home Assistant 2026.11 or newer) or through HACS on older versions.
 
 See the complete installation guide:
 
@@ -557,7 +559,7 @@ vehicle integration has not yet published current telemetry.
 
 Ford Connect is the recommended source for Ford vehicles. FordPass can
 still be used where available, but it is a community-maintained unofficial
-integration and can be affected by Ford backend changes. Ford Triplog 2.6 can
+integration and can be affected by Ford backend changes. Ford Triplog can
 also use other compatible entity-based vehicle sources; Ford-specific
 capabilities remain limited to supported Ford integrations.
 
@@ -571,13 +573,28 @@ average kWh/100 km values.
 
 ## Triplog Sidebar
 
-Home Assistant administrators can open **Triplog** in the sidebar, select a
-vehicle and date, and review drives, charging sessions and stops in time order.
-Open **Costs and receipts** on an archived charging session to update its total
-cost, attach a PDF or image, or download an existing receipt.
+Home Assistant administrators can open **Triplog** in the sidebar. Select a
+vehicle and a day, or step through days with the arrows.
 
-Stops appear between consecutive items in an archived journey. Select a stop
-to enter its title, category, location, note or cost.
+- **Summary tiles** show distance, driving time, energy used, consumption,
+  charged energy and charging cost for the day.
+- **Timeline:** drives, stops and charges appear in time order. Each drive
+  shows from → to, distance, duration, consumption and battery level; open
+  **Details** for full addresses, speed and SOC figures.
+- **Map:** the map opens with the whole journey, with each drive in the same
+  color as in the timeline. Select a drive to show only its route. Choose a
+  light, dark or automatic map style, or Swiss aerial imagery.
+- **Charging now:** a charge in progress appears live and refreshes every
+  minute until it is saved to the history.
+- **Vehicle picture:** where the vehicle integration provides one (for example
+  FordPass), it appears at the top right.
+
+Open **Costs and receipts** on a charging session to update its total cost,
+attach a PDF or image, or download an existing receipt. Select the pencil on a
+stop to enter its title, category, location, note or cost.
+
+The map loads the MapLibre library from jsDelivr and map tiles from
+OpenFreeMap (or swisstopo for aerial imagery). See [Privacy](docs/privacy.md).
 
 ## Dashboard Examples
 
@@ -657,7 +674,7 @@ entities:
       opacity: 1
 ```
 
-In 2.6 the route sensor's normal `latitude` / `longitude` attributes point to the first coordinate of the displayed route, so map cards that use the entity position open at the route start. The previous geometric centre remains available as `center_latitude` / `center_longitude`; explicit `start_*` and `end_*` coordinates are also exposed.
+The route sensor's normal `latitude` / `longitude` attributes point to the first coordinate of the displayed route, so map cards that use the entity position open at the route start. The previous geometric centre remains available as `center_latitude` / `center_longitude`; explicit `start_*` and `end_*` coordinates are also exposed.
 
 The existing **Google Map Card** + **Config Template Card** example remains an alternative for users who prefer that setup.
 
@@ -684,13 +701,26 @@ Simply copy the example configuration into Home Assistant and adjust the entity 
 - Route map focus defaults to the route start
 - Recuperation display-name cleanup
 
-## Version 2.7 — Stable
+## Version 2.7 — Released
 
 - Dynamic electricity tariffs through Home Assistant price entities, including ct/kWh and Rp/kWh
 - Per-vehicle and Home Assistant zone-based charging tariffs
 - External metered energy and persisted charging costs
 - Route export improvements
 - Protected parking GPS, OSRM safeguards and charging/unplug reliability
+
+## Version 2.8 — Stable
+
+- Triplog sidebar panel with day summary, timeline, journey map and live charging row
+- Optional second phone for the Route Tracker
+- European currencies and pence price sensors for home tariffs
+- Custom receipt parser profile management
+- Vehicle selection restored after restarts
+
+## Next
+
+- Filter implausible first phone GPS points before OSRM matching ([#101](https://github.com/weberdomi-ctrl/ford-triplog/issues/101))
+- Optional EV versus combustion-engine cost comparison ([#75](https://github.com/weberdomi-ctrl/ford-triplog/issues/75))
 
 ## 3.x – Research
 

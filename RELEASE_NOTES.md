@@ -1,3 +1,11 @@
+# Ford Triplog 2.8.0 — Stable Release (Build 28011)
+
+Ford Triplog 2.8.0 adds the Triplog sidebar panel with a day timeline, journey map and live charging row, an optional second phone for the Route Tracker (#114), European currencies and pence price sensors for home tariffs (#113), and custom receipt parser profile management. The selected vehicle now survives restarts, and charging-cost lookups no longer touch SQLite in the event loop.
+
+**Full release notes and upgrade instructions:** [RELEASE_2.8.0.md](RELEASE_2.8.0.md)
+
+---
+
 # Ford Triplog 2.7.0 — Stable Release (Build 27039)
 
 Ford Triplog 2.7.0 brings dynamic charging tariffs, route export, and reliability improvements for parking GPS, route matching, vehicle entities and charging-session accounting.
@@ -44,7 +52,7 @@ This Beta 7 candidate includes the charging plug-session end fix from R7, strict
 
 **Not a stable release.** Automated checks have passed and the observed overnight charging-time case was verified in Home Assistant. More field testing of delayed Ford GPS and resumed charging is recommended. Back up your Home Assistant configuration and Ford Triplog database before upgrading.
 
-**Full release notes and installation/testing instructions:** [BETA7_R9_RELEASE_NOTES.md](BETA7_R9_RELEASE_NOTES.md)
+**Full release notes and installation/testing instructions:** [BETA7_R9_RELEASE_NOTES.md](docs/releases/2.7.0/BETA7_R9_RELEASE_NOTES.md)
 
 ---
 
@@ -54,7 +62,7 @@ This Beta 7 candidate resolves [issue #96](https://github.com/weberdomi-ctrl/for
 
 **Not a stable release.** The first-owner handover and the affected reporter's installation still require field verification. There is no database migration or automatic rewrite of archived trips. Back up the Home Assistant configuration and `ford_triplog.db` before installing.
 
-**Full release notes and installation/testing instructions:** [BETA7_R6_RELEASE_NOTES.md](BETA7_R6_RELEASE_NOTES.md)
+**Full release notes and installation/testing instructions:** [2.7.0-beta.7-r6 release](https://github.com/weberdomi-ctrl/ford-triplog/releases/tag/2.7.0-beta.7-r6)
 
 ---
 

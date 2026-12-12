@@ -310,6 +310,10 @@ Normal charging detection and charging history operate entirely locally.
 
 ---
 
-## Ford Triplog 2.7.0-beta.1 — Dynamic tariff preview
+## Dynamic tariffs and currencies
 
-The 2.7 beta extends the fixed home charging tariffs described above with dynamic Home Assistant electricity-price entities and vehicle-/zone-specific charging tariffs. See the [dynamic charging tariff beta guide](dynamic_charging_tariffs_2_7_beta.md) for setup, test status and limitations. These additions are **pre-release** features; the 2.6 instructions remain applicable to the stable release.
+Since 2.7.0, the fixed home charging tariffs described above can be extended with dynamic Home Assistant electricity-price entities and vehicle-/zone-specific charging tariffs. Since 2.8.0, home tariffs support European currencies with a default currency for new tariffs, and price sensors in `p/kWh` for GBP in addition to `ct/kWh` (EUR) and `Rp/kWh` (CHF). See the [dynamic charging tariff guide](dynamic_charging_tariffs_2_7_beta.md) for setup and limitations.
+
+## Charging in the Triplog panel
+
+The **Triplog** sidebar panel lists charges in the day timeline. A charge in progress appears as **Charging now** with its location, battery level from start to now and energy so far, and refreshes every minute. After it is saved to the history, **Costs and receipts** lets you change its total cost and attach or download receipts.
