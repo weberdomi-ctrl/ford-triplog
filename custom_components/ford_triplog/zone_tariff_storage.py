@@ -1,17 +1,86 @@
 """Charging-zone tariffs scoped to a vehicle and HA zone."""
 from __future__ import annotations
+import logging
 import sqlite3
+from typing import Any
 from pathlib import Path
 from homeassistant.core import HomeAssistant
 from .const import STORAGE_DIR
 from .database import FordTriplogDatabase
+
+_LOGGER = logging.getLogger(__name__)
+
+# In-memory copy of the per-vehicle zone tariffs. The cost calculator runs
+# synchronously in the event loop and must not open SQLite there, so it reads
+# from this cache. Every write in ZoneTariffStorage refreshes the affected
+# vehicle; when a refresh fails the entry is dropped and the calculator falls
+# back to a direct read, so a stale or missing cache never hides a tariff.
+_CACHE_KEY = "ford_triplog_zone_tariff_cache"
+
+
+def _vehicle_cache(hass: HomeAssistant) -> dict[int, dict[str, Any]]:
+    return hass.data.setdefault(_CACHE_KEY, {})
+
+
+def get_cached_vehicle_zone_tariffs(
+    hass: HomeAssistant, vehicle_id: int
+) -> dict[str, Any] | None:
+    """Return {"tariffs": {zone_id: row}, "periods": {zone_id: [rows]}} or None."""
+    return _vehicle_cache(hass).get(int(vehicle_id))
+
 
 class ZoneTariffStorage:
     def __init__(self, hass: HomeAssistant):
         self.hass = hass
         self.database = FordTriplogDatabase(hass, Path(hass.config.path(".storage", STORAGE_DIR)))
 
+    async def async_refresh_vehicle_cache(self, vehicle_id: int) -> None:
+        """Load all zone tariffs and periods of one vehicle into memory."""
+        vid = int(vehicle_id)
+
+        def load() -> dict[str, Any]:
+            tariffs: dict[str, dict[str, Any]] = {}
+            periods: dict[str, list[dict[str, Any]]] = {}
+            try:
+                with sqlite3.connect(self.database.db_path, timeout=10) as db:
+                    db.row_factory = sqlite3.Row
+                    for row in db.execute(
+                        "SELECT * FROM charging_vehicle_zone_tariffs WHERE vehicle_id=?",
+                        (vid,),
+                    ):
+                        tariffs[row["zone_id"]] = dict(row)
+                    for row in db.execute(
+                        "SELECT * FROM charging_vehicle_zone_periods WHERE vehicle_id=? "
+                        "ORDER BY valid_from",
+                        (vid,),
+                    ):
+                        periods.setdefault(row["zone_id"], []).append(dict(row))
+            except sqlite3.OperationalError as err:
+                # Fresh installation: tariff tables are created on first use.
+                if "no such table" not in str(err):
+                    raise
+            return {"tariffs": tariffs, "periods": periods}
+
+        _vehicle_cache(self.hass)[vid] = await self.hass.async_add_executor_job(load)
+
+    async def _async_after_vehicle_write(self, vehicle_id: int) -> None:
+        try:
+            await self.async_refresh_vehicle_cache(vehicle_id)
+        except Exception:  # noqa: BLE001 - fall back to direct reads
+            _vehicle_cache(self.hass).pop(int(vehicle_id), None)
+            _LOGGER.exception(
+                "Unable to refresh zone tariff cache for vehicle %s", vehicle_id
+            )
+
     async def async_setup(self):
+        try:
+            await self._async_setup_tables()
+        finally:
+            # Seeding and migrations may have written vehicle tariffs.
+            for vehicle_id in list(_vehicle_cache(self.hass)):
+                await self._async_after_vehicle_write(vehicle_id)
+
+    async def _async_setup_tables(self):
         await self.database.async_setup()
         def setup():
             with sqlite3.connect(self.database.db_path) as db:
@@ -262,6 +331,7 @@ class ZoneTariffStorage:
                     (int(vehicle_id),zone_id,mode,float(price_per_kwh),price_sensor or None,
                      energy_sensor or None,energy_meter_mode,int(interval_minutes),currency))
         await self.hass.async_add_executor_job(save)
+        await self._async_after_vehicle_write(vehicle_id)
 
     async def async_load_vehicle_periods(self, vehicle_id, zone_id):
         def load():
@@ -299,9 +369,11 @@ class ZoneTariffStorage:
                         WHERE period_id=? AND vehicle_id=? AND zone_id=?""",
                         (valid_from,valid_to,price_per_kwh,currency,period_id,vehicle_id,zone_id))
         await self.hass.async_add_executor_job(save)
+        await self._async_after_vehicle_write(vehicle_id)
 
     async def async_delete_vehicle_period(self, period_id, vehicle_id, zone_id):
         def delete():
             with sqlite3.connect(self.database.db_path) as db:
                 db.execute("DELETE FROM charging_vehicle_zone_periods WHERE period_id=? AND vehicle_id=? AND zone_id=?", (period_id,vehicle_id,zone_id))
         await self.hass.async_add_executor_job(delete)
+        await self._async_after_vehicle_write(vehicle_id)
