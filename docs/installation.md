@@ -1,6 +1,6 @@
 # Installation
 
-Ford Triplog is distributed through the Home Assistant Community Store (HACS).
+Ford Triplog is distributed through the Home Assistant Marketplace. Since Home Assistant 2026.11 the Marketplace is built into Home Assistant and replaces the separate Home Assistant Community Store (HACS). On older Home Assistant versions, install Ford Triplog through HACS.
 
 Installation only takes a few minutes and does not require any manual file copying.
 
@@ -18,21 +18,18 @@ Earlier versions may work but are not officially supported.
 
 ---
 
-## HACS
+## Marketplace or HACS
 
-Ford Triplog is installed and updated using HACS.
-
-If HACS is not installed yet, follow the official installation guide:
-
-https://hacs.xyz/
+- **Home Assistant 2026.11 or newer:** use **Settings → Marketplace**. Nothing needs to be installed first.
+- **Home Assistant 2026.6 to 2026.10:** use HACS. If HACS is not installed yet, follow the official installation guide: https://hacs.xyz/
 
 ---
 
-## FordPass Integration
+## Vehicle Data Integration
 
 Ford Triplog requires compatible Home Assistant vehicle entities.
 
-FordPass is the traditional data source. Ford Triplog 2.2 allows the selected vehicle entities to be changed later, so another compatible vehicle-data integration can be used without deleting the existing Triplog history.
+Ford Connect is the recommended source for Ford vehicles; FordPass and other compatible vehicle-data integrations can also be used. The selected vehicle entities can be changed later without deleting the existing Triplog history.
 
 Make sure your vehicle data source is correctly connected and the following entities are available:
 
@@ -47,11 +44,7 @@ Make sure your vehicle data source is correctly connected and the following enti
 
 ## Step 1
 
-Open **HACS**.
-
-Navigate to:
-
-**Integrations**
+Open **Settings → Marketplace** (Home Assistant 2026.11 or newer) or **HACS** (older versions).
 
 ---
 
@@ -75,7 +68,7 @@ Click
 Download
 ```
 
-Wait until HACS has finished installing the integration.
+Wait until the download has finished.
 
 ---
 
@@ -239,28 +232,29 @@ The database is downloaded automatically and stored locally.
 
 # Changing Vehicle Data Source
 
-Ford Triplog 2.2 allows the configured tracker, ignition, odometer and SOC entities to be changed later.
+The configured tracker, ignition, odometer and SOC entities can be changed later.
 
 This can be used to migrate between compatible vehicle-data integrations while preserving the existing Ford Triplog history.
 
 ---
 
-# Installing or Upgrading to Stable 2.7.0
+# Installing or Upgrading to Stable 2.8.0
 
-Version `2.7.0` (build `27039`) is the stable release candidate. It becomes available through HACS once the corresponding GitHub tag and release are published.
+Version `2.8.0` (build `28011`) is available once the corresponding GitHub tag and release are published.
 
 1. Back up the Home Assistant configuration, `/config/.storage/ford_triplog/ford_triplog.db`, and any stored receipts/documents.
-2. In HACS, open **Ford Triplog**, then use the normal update or **Re-download** / version selection option.
-3. Select **`2.7.0`** (build **27039**) after the stable release is available. You do not need to enable pre-release versions.
-4. Restart Home Assistant. Check the loaded integration version and confirm the entities and historical trips/charges.
-5. Verify existing tariff settings and charging-energy meter entities after upgrading.
+2. Open **Ford Triplog** in the Marketplace (or in HACS on older Home Assistant versions) and install the update. You do not need to enable pre-release versions.
+3. Restart Home Assistant. Check that the integration reports `2.8.0` (build `28011`) and confirm the entities and historical trips/charges.
+4. Open the **Triplog** panel and reload the page once without cache (Ctrl+F5, or Cmd+Shift+R on a Mac) so the browser loads the new panel script.
+5. Select your vehicle once in the shared vehicle selector. From then on the selection is kept across restarts.
+6. Verify existing tariff settings, charging-energy meter entities and Route Tracker settings after upgrading.
 
-For a manual installation, use files from the same published `2.7.0` tag; do not mix stable and beta source files.
+For a manual installation, use files from the same published `2.8.0` tag; do not mix stable and beta source files.
 
 
 ## Fresh single-vehicle installations
 
-An internal `vehicle_id` of **2 or higher** is valid even when only one vehicle is configured. Ford Triplog 2.7.0 creates the shared entity set for the owner ConfigEntry regardless of that number. There is **no need to modify the SQLite database**, recreate the integration or delete history.
+An internal `vehicle_id` of **2 or higher** is valid even when only one vehicle is configured. Since 2.7.0, Ford Triplog creates the shared entity set for the owner ConfigEntry regardless of that number. There is **no need to modify the SQLite database**, recreate the integration or delete history.
 
 The shared dashboard entities are created once; selecting another vehicle changes the displayed vehicle data without duplicating the entity IDs. See [Configuration](configuration.md) and [Troubleshooting](troubleshooting.md).
 
@@ -268,11 +262,11 @@ The shared dashboard entities are created once; selecting another vehicle change
 
 # Updating
 
-Updates are installed through HACS.
+Updates are installed through the Marketplace (or HACS on older Home Assistant versions).
 
 Steps:
 
-1. Open HACS
+1. Open **Settings → Marketplace** or HACS
 2. Update Ford Triplog
 3. Restart Home Assistant
 
@@ -311,7 +305,7 @@ No further configuration is required.
 
 Verify:
 
-- HACS is installed.
+- The Marketplace (Home Assistant 2026.11 or newer) or HACS is available.
 - Home Assistant has been restarted after installation.
 
 ---
@@ -343,4 +337,4 @@ See:
 
 - [Configuration](configuration.md)
 - [Troubleshooting](troubleshooting.md)
-- [FAQ](../FAQ.md)
+- [FAQ](faq.md)

@@ -480,7 +480,7 @@ Version 2.6 builds on the multi-vehicle foundation from 2.5 and adds a local per
 
 ---
 
-# Version 2.7 – Stable Release (Build 27039)
+# Version 2.7 – Released (Build 27039)
 
 **Beta 6 complete:** Pre-release `2.7.0-beta.6-r5`, Build `27027`, published 2026-11-08. It includes vehicle-cost PDF/OCR import and improvements, dynamic charging-price subunit support (ct/kWh, Rp/kWh) and charging tariff diagnostics. Beta 6 is frozen; further changes start on branch `2.7.0_Beta.7`.
 
@@ -503,7 +503,45 @@ Tracked in [Issue #91](https://github.com/weberdomi-ctrl/ford-triplog/issues/91)
 - Consider further route, metadata and TCO/reporting refinements in 2.8.
 - EV-versus-ICE cost comparisons remain a separate optional feature request (Issue #75), not part of the initial GPS fix.
 
+---
 
+# Version 2.8 – Stable Release (Build 28011)
+
+See [release notes](RELEASE_2.8.0.md).
+
+## Implemented – Triplog Sidebar Panel
+
+- Administrator sidebar panel with vehicle and day selection, previous/next day navigation
+- Day summary tiles: distance, driving time, energy used, consumption, charged energy, charging cost
+- Timeline of drives, stops and charges with compact addresses
+- Journey map next to the timeline with one color per drive; single-drive routes on selection
+- Light, dark, automatic and Swiss aerial-imagery map styles
+- Live row for a charge in progress
+- Vehicle picture from the vehicle integration where available
+- Editing of charge costs, receipts and stop details in the panel
+- Optional Lovelace statistics dashboard template
+
+## Implemented – Route Tracker
+
+- Optional secondary GPS tracker per vehicle (Issue #114)
+
+## Implemented – Charging Tariffs and Receipts
+
+- Default currency and European currencies for home tariffs (Issue #113)
+- `p/kWh`, `pence/kWh`, `GBX/kWh` and `£/kWh` price sensors for GBP
+- Custom receipt parser profile management
+
+## Implemented – Reliability and Maintenance
+
+- Vehicle selection restored after restarts
+- Zone tariffs cached in memory; no SQLite access in the event loop for charging costs
+- Single CI workflow running all tests and lint checks
+
+## Next
+
+- Filter implausible first phone GPS points before OSRM matching (Issue #101)
+- Optional EV-versus-combustion cost comparison (Issue #75)
+- Split the options flow into smaller modules to simplify maintenance
 
 ---
 
@@ -549,5 +587,6 @@ Additional future development areas include:
 | 2.4 | Released | Charging reliability, recuperation/monthly statistics, user-defined places, Journey rebuild reliability and vehicle-source health |
 | 2.5 | Released | Multi-vehicle storage/runtime, vehicle selector, plug-aware Ford charging and Route Tracker source guard |
 | 2.6 | Released | Vehicle costs/TCO, documents/warranty, route-map metadata and configuration recovery |
-| 2.7 | Stable | Dynamic tariffs incl. ct/kWh / Rp/kWh, external charging meters, route export, protected parking GPS, OSRM safeguards and charging reliability |
+| 2.7 | Released | Dynamic tariffs incl. ct/kWh / Rp/kWh, external charging meters, route export, protected parking GPS, OSRM safeguards and charging reliability |
+| 2.8 | Stable | Triplog sidebar panel, second Route Tracker phone, European tariff currencies, parser profile management, persistent vehicle selection |
 | 3.x | Research | Manufacturer-neutral Triplog core and vehicle adapters |

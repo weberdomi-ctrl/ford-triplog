@@ -11,7 +11,7 @@ Test branch: `2.8.0-beta.1-r1`
   charges and stops.
 - Edit the location, note or cost of an archived charge, or add a completed
   charge with billed energy. Add details and costs to detected journey stops.
-- The optional [Lovelace statistics template](docs/examples/ford_triplog_statistics_dashboard.yaml)
+- The optional [Lovelace statistics template](../../examples/ford_triplog_statistics_dashboard.yaml)
   uses the full German statistics layout. Replace the example entity IDs
   with those from your installation before saving the dashboard.
 

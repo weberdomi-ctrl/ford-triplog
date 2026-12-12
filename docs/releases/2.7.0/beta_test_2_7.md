@@ -1,7 +1,7 @@
 # Ford Triplog 2.7.0-beta.7-r6 — Pre-release test guide
 
 **Beta test build 27034. Not a stable version.**  
-See [complete Beta 7 R6 release notes](../BETA7_R6_RELEASE_NOTES.md).
+See [complete Beta 7 R6 release notes](https://github.com/weberdomi-ctrl/ford-triplog/releases/tag/2.7.0-beta.7-r6).
 
 ## Before upgrading
 

@@ -1,6 +1,6 @@
 # Configuration
 
-Ford Triplog 2.7.0 is configured through Home Assistant ConfigEntries.
+Ford Triplog is configured through Home Assistant ConfigEntries. This page describes version 2.8.0.
 
 Each configured vehicle has its own Ford Triplog ConfigEntry and its own vehicle
 data sources. The integration keeps the recorded history separated by a stable
@@ -194,6 +194,12 @@ vehicle-specific manual actions from the options flow.
 An options flow locks its vehicle context when it starts so a later dashboard
 selector change cannot move an in-progress edit to another vehicle.
 
+Since 2.8.0 the selected vehicle is restored after a Home Assistant restart.
+If that vehicle finishes loading later than the selector, it is selected as
+soon as it is loaded. A vehicle chosen after the restart always takes
+priority. The first restart after upgrading from an older version still shows
+the default vehicle, because no selection was stored before.
+
 ---
 
 # Smart Trip
@@ -261,6 +267,7 @@ General settings are stored for the selected vehicle where applicable.
 
 Available settings include:
 
+- Default currency for new home tariffs
 - Smart Trip enabled/disabled
 - Smart Trip timeout
 - Charging-site country
@@ -364,6 +371,22 @@ Supported sources:
 
 The Route Tracker can be enabled or disabled per vehicle.
 
+## Secondary GPS tracker
+
+With the direct `device_tracker` source, a vehicle can use two phones, for
+example when two people drive the same car. In **Settings → Route Tracker**,
+select the **Primary GPS tracker** and, optionally, a **Secondary GPS tracker**.
+
+During a drive, points from both trackers are recorded. At the end of the
+drive:
+
+1. The primary tracker is checked first, then the secondary one.
+2. The first trace that moved and starts and ends within 250 m of the vehicle's
+   start and end positions is used for the route.
+3. If neither trace matches, the route falls back to vehicle GPS.
+
+A phone that stayed at home is therefore ignored. Both traces are not merged.
+
 ## Phone / vehicle GPS guard
 
 A phone tracker is only valid while the phone is travelling with the selected
@@ -409,7 +432,7 @@ OSRM is optional. Raw route recording continues without it.
 
 # Home Charging Tariffs
 
-Ford Triplog 2.6 stores home charging tariff periods centrally in SQLite.
+Ford Triplog stores home charging tariff periods centrally in SQLite.
 
 This prevents the same tariff table from being duplicated for every vehicle
 ConfigEntry.
@@ -423,6 +446,11 @@ Tariff periods contain:
 - Currency
 
 Periods within the same year may not overlap.
+
+New fixed, seasonal and dynamic tariffs use the **Default currency** from the
+general settings and can be set to another currency per tariff. European
+currency codes such as CHF, EUR, GBP, NOK, PLN or SEK are offered. Costs are
+not converted between currencies.
 
 Typical example:
 
@@ -751,6 +779,13 @@ OCR settings include:
 The OCR connection is optional. All normal Triplog recording continues without
 OCR.
 
+## Parser profiles
+
+A parser profile describes how to read receipts from one provider. Create one
+from an uploaded charging receipt with **Create parser profile**. Under
+**Settings → Parser profiles**, select a profile to **View and edit** its rules
+as JSON, or **Delete** it.
+
 Receipt and vehicle document files remain stored locally in Home Assistant.
 
 ---
@@ -841,6 +876,6 @@ For the most reliable results:
 
 ## Ford Triplog 2.7.0 — Dynamic charging tariffs
 
-Version 2.7.0 supports dynamic Home Assistant electricity-price entities alongside fixed home charging tariffs, with separate vehicle- and zone-specific tariff settings. Supported price units include `<CURRENCY>/kWh` for the configured currency (for example `EUR/kWh`, `CHF/kWh`, `GBP/kWh`), `ct/kWh` for EUR, `Rp/kWh` for CHF and `p/kWh` for GBP (since 2.8.0). Suitable external energy-meter data can supply the billable kWh independently of the vehicle-reported charging energy.
+Since version 2.7.0, Ford Triplog supports dynamic Home Assistant electricity-price entities alongside fixed home charging tariffs, with separate vehicle- and zone-specific tariff settings. Supported price units include `<CURRENCY>/kWh` for the configured currency (for example `EUR/kWh`, `CHF/kWh`, `GBP/kWh`), `ct/kWh` for EUR, `Rp/kWh` for CHF and `p/kWh` for GBP (since 2.8.0). Suitable external energy-meter data can supply the billable kWh independently of the vehicle-reported charging energy.
 
-For setup details and diagnostic attributes, see the [dynamic charging tariff guide](dynamic_charging_tariffs_2_7_beta.md), which was originally written for beta testing. The stable release notes document the final scope and limitations: [2.7.0 release notes](../RELEASE_2.7.0.md).
+For setup details and diagnostic attributes, see the [dynamic charging tariff guide](dynamic_charging_tariffs_2_7_beta.md). The stable release notes document the final scope and limitations: [2.7.0 release notes](../RELEASE_2.7.0.md).

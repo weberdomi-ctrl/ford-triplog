@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.8.0 (stable, build 28011)
+
+### Added
+- Triplog sidebar panel for administrators: day summary tiles, timeline of drives, stops and charges, map with the whole journey and a color per drive, live row for a charge in progress, vehicle picture, previous/next day navigation, compact addresses, and editing of charge costs, receipts and stops.
+- Optional secondary GPS tracker per vehicle for the `device_tracker` route source (#114).
+- Default currency for new home tariffs, European currency codes, and `p/kWh` / `pence/kWh` / `GBX/kWh` and `£/kWh` price sensors for GBP (#113).
+- Management of custom receipt parser profiles (view, edit JSON rules, delete).
+- Optional Lovelace statistics dashboard template.
+
+### Changed
+- The shared vehicle selector restores the previously selected vehicle after a restart.
+- A single `Tests` workflow runs the full test suite and basic lint checks on every push and pull request.
+- Old 2.7.0 beta release notes moved from the integration folder to `docs/releases/2.7.0`; 2.8.0 beta notes moved to `docs/releases/2.8.0`.
+
+### Fixed
+- Zone charging tariffs are cached in memory, so charging-cost calculation no longer opens SQLite in the event loop.
+- Failed or cancelled journey rebuilds log the actual error instead of raising `NameError`.
+- `strings.json` contains all keys used by route export and cost validation.
+
+### Verification and scope
+- Field-tested with two phones, three vehicles, a charge in progress and identical charging costs before and after the tariff cache change.
+- Phone GPS start filtering (#101) and EV-vs-ICE cost comparison (#75) are not included.
+- See [2.8.0 release notes](RELEASE_2.8.0.md).
+
 ## 2.7.0 (stable, build 27039)
 
 ### Highlights
@@ -40,7 +64,7 @@
 ### Testing and limitations
 - All development-branch CI checks passed; the overnight charging-duration fix was confirmed in Home Assistant (3 h 50 min 49 s active charging versus 16 h 14 min plugged in).
 - FordPass last-charge reconciliation remains dependent on matching Ford data. GPS edge cases, live external-meter/dynamic-price charging and occasional OSRM start-of-route artifacts still need separate validation.
-- **Pre-release only.** No SQLite schema migration or automatic rewriting of archived trip locations. See [Beta 7 R9 release notes](BETA7_R9_RELEASE_NOTES.md).
+- **Pre-release only.** No SQLite schema migration or automatic rewriting of archived trip locations. See [Beta 7 R9 release notes](docs/releases/2.7.0/BETA7_R9_RELEASE_NOTES.md).
 
 
 ## 2.7.0-beta.7-r8 (development candidate, build 27036)
@@ -83,7 +107,7 @@
 ### Compatibility and testing
 - No SQLite schema migration, vehicle-ID renumbering, or retroactive trip history changes.
 - R6 tests and GitHub Actions checks passed. Field tests on the affected fresh-install setup and on multi-vehicle owner removal are still required.
-- See [Beta 7 R6 release notes](BETA7_R6_RELEASE_NOTES.md).
+- See [Beta 7 R6 release notes](https://github.com/weberdomi-ctrl/ford-triplog/releases/tag/2.7.0-beta.7-r6).
 
 
 ## 2.7.0-beta.3 (pre-release)
