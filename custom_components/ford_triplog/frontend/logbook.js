@@ -32,6 +32,9 @@ function loadMapLibrary() {
 }
 
 const elementName = "ford-triplog-logbook";
+// One color per drive, shared by the timeline and the map.
+const TRIP_COLORS = ["#ff304f", "#2f7ff5", "#f59f00", "#12b886", "#ae3ec9", "#00a2c7", "#e8590c", "#5c7cfa"];
+const LIVE_REFRESH_MS = 60000;
 const ICONS = {
   trip: "mdi:car",
   charge: "mdi:ev-station",
@@ -129,13 +132,18 @@ const STYLE = `
     display: flex; align-items: center; justify-content: center; box-sizing: border-box;
     background: var(--tl-card); border: 2px solid var(--tl-line); color: var(--tl-muted); }
   .dot ha-icon { --mdc-icon-size: 18px; }
-  .trip .dot { border-color: var(--tl-accent); color: var(--tl-accent); }
+  .trip .dot { border-color: var(--trip-color, var(--tl-accent)); color: var(--trip-color, var(--tl-accent)); }
+  .trip.selected .card { border-color: var(--trip-color, var(--tl-accent)); box-shadow: inset 3px 0 0 var(--trip-color, var(--tl-accent)); }
+  .live .dot { animation: pulse 2s ease-in-out infinite; }
+  .live .label::after { content: ""; display: inline-block; width: .5rem; height: .5rem; margin-left: .4rem;
+    border-radius: 50%; background: var(--success-color, #43a047); vertical-align: middle; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 .35rem color-mix(in srgb, var(--success-color, #43a047) 25%, transparent); } }
+  @media (prefers-reduced-motion: reduce) { .live .dot { animation: none; } }
   .charge .dot { border-color: var(--success-color, #43a047); color: var(--success-color, #43a047); }
   .card { background: var(--tl-card); border: 1px solid var(--tl-line); border-radius: var(--tl-radius);
     padding: .65rem .85rem; min-width: 0; }
   .trip .card { cursor: pointer; }
   .trip .card:hover { border-color: var(--tl-muted); }
-  .trip.selected .card { border-color: var(--tl-accent); box-shadow: inset 3px 0 0 var(--tl-accent); }
   .title { font-weight: 500; overflow-wrap: anywhere; }
   .chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .4rem; }
   .chip { font-size: .8rem; padding: .1rem .5rem; border-radius: 999px; background: var(--tl-soft);
@@ -187,11 +195,13 @@ class FordTriplogLogbook extends HTMLElement {
   connectedCallback() {
     if (this._hass && !this.main) this.start();
     else if (this.routeTarget) void this.showRoute(this.routeTarget);
+    if (this.hasLive) this.startLiveRefresh();
   }
 
   disconnectedCallback() {
     this.routeRequest = null;
     this.clearMap();
+    this.stopLiveRefresh();
   }
 
   start() {
@@ -322,6 +332,7 @@ class FordTriplogLogbook extends HTMLElement {
     this.routeRequest = null;
     this.routeTarget = null;
     this.clearMap();
+    this.stopLiveRefresh();
     const query = { type: "ford_triplog/logbook" };
     if (this.vehicle.value) query.entry_id = this.vehicle.value;
     if (this.day.value) query.date = this.day.value;
@@ -338,9 +349,12 @@ class FordTriplogLogbook extends HTMLElement {
       this.vehicle.value = data.entry_id ?? "";
       this.day.value = data.date;
       this.status.textContent = "";
+      this.assignTripColors(data.rows);
       this.renderSummary(data.rows);
       this.renderTimeline(data.rows);
       this.renderMapCard(data);
+      this.hasLive = data.rows.some((row) => row.live);
+      if (this.hasLive) this.startLiveRefresh();
     } catch (error) {
       if (request !== this.request) return;
       this.status.textContent = "";
@@ -375,6 +389,44 @@ class FordTriplogLogbook extends HTMLElement {
     this.kpis.hidden = !tiles.length;
   }
 
+  assignTripColors(rows) {
+    this.tripColors = new Map();
+    rows.filter((row) => row.trip_id).forEach((row, index) => {
+      this.tripColors.set(row.trip_id, TRIP_COLORS[index % TRIP_COLORS.length]);
+    });
+  }
+
+  startLiveRefresh() {
+    this.stopLiveRefresh();
+    this.liveTimer = setInterval(() => void this.refreshLive(), LIVE_REFRESH_MS);
+  }
+
+  stopLiveRefresh() {
+    if (this.liveTimer) clearInterval(this.liveTimer);
+    this.liveTimer = null;
+  }
+
+  // Update the summary and timeline while a charge is running, without
+  // reloading the map or closing open forms.
+  async refreshLive() {
+    if (!this.isConnected || this.timeline.querySelector("form")) return;
+    const request = this.request;
+    try {
+      const data = await this._hass.callWS({
+        type: "ford_triplog/logbook", entry_id: this.vehicle.value, date: this.day.value,
+      });
+      if (request !== this.request) return;
+      this.assignTripColors(data.rows);
+      this.renderSummary(data.rows);
+      this.renderTimeline(data.rows);
+      this.highlightTrip(this.routeTarget?.trip_id);
+      this.hasLive = data.rows.some((row) => row.live);
+      if (!this.hasLive) this.stopLiveRefresh();
+    } catch {
+      // Keep the last view; the next interval tries again.
+    }
+  }
+
   renderTimeline(rows) {
     this.timeline.replaceChildren();
     if (!rows.length) {
@@ -389,8 +441,12 @@ class FordTriplogLogbook extends HTMLElement {
   }
 
   renderItem(row) {
-    const item = element("li", null, `item ${row.type}`);
-    if (row.trip_id) item.dataset.tripId = row.trip_id;
+    const item = element("li", null, `item ${row.type}${row.live ? " live" : ""}`);
+    if (row.trip_id) {
+      item.dataset.tripId = row.trip_id;
+      const color = this.tripColors?.get(row.trip_id);
+      if (color) item.style.setProperty("--trip-color", color);
+    }
     const time = element("div", this.clock(row.start_time), "time");
     const dot = element("div", null, "dot");
     dot.append(icon(ICONS[row.type] ?? "mdi:circle-small"));
@@ -437,6 +493,7 @@ class FordTriplogLogbook extends HTMLElement {
   }
 
   renderCharge(row) {
+    if (row.live) return this.renderLiveCharge(row);
     const body = element("div", null, "line");
     body.append(element("span", this.t("Charging", "Laden"), "label"));
     const meta = [
@@ -456,6 +513,21 @@ class FordTriplogLogbook extends HTMLElement {
     edit.prepend(icon("mdi:pencil-outline"));
     actions.append(edit);
     body.append(actions);
+    return body;
+  }
+
+  renderLiveCharge(row) {
+    const body = element("div", null, "line");
+    body.append(element("span", this.t("Charging now", "Lädt gerade"), "label"));
+    const soc = row.start_soc != null && row.current_soc != null
+      ? `${this.number(row.start_soc, 0)} → ${this.number(row.current_soc, 0)} %`
+      : this.measure(row.current_soc ?? row.start_soc, "%", 0);
+    const meta = [
+      row.location || row.detected_location,
+      soc,
+      row.energy_kwh ? this.measure(row.energy_kwh, "kWh") : null,
+    ].filter(Boolean).join(" · ");
+    if (meta) body.append(element("span", meta, "meta"));
     return body;
   }
 
@@ -589,6 +661,12 @@ class FordTriplogLogbook extends HTMLElement {
     return buttons.childElementCount ? buttons : null;
   }
 
+  // MapLibre expression: color each drive like its timeline entry.
+  routeColor() {
+    const pairs = [...(this.tripColors ?? new Map())].flat();
+    return pairs.length ? ["match", ["get", "trip_id"], ...pairs, TRIP_COLORS[0]] : TRIP_COLORS[0];
+  }
+
   highlightTrip(tripId) {
     for (const node of this.timeline.querySelectorAll(".item.trip")) {
       node.classList.toggle("selected", Boolean(tripId) && node.dataset.tripId === tripId);
@@ -669,7 +747,7 @@ class FordTriplogLogbook extends HTMLElement {
             filter: ["==", ["coalesce", ["get", "direct_line"], false], direct],
             layout: { "line-cap": "round", "line-join": "round" },
             paint: {
-              "line-color": "#ff304f", "line-width": 4,
+              "line-color": this.routeColor(), "line-width": 4,
               ...(direct ? { "line-dasharray": [2, 2] } : {}),
             },
           });

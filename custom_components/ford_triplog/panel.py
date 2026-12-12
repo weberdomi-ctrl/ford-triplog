@@ -130,6 +130,22 @@ async def async_logbook(hass, connection, msg):
                 currency=charge.currency,
             )
 
+        # A charge in progress is not in the history yet; show it live.
+        current = getattr(runtime.get("coordinator"), "current_charge", None)
+        if current is not None and current.start_time and not current.end_time and not any(
+            row.get("charge_id") == current.charge_id for _, row in rows
+        ):
+            add_row(
+                "charge", current.start_time,
+                live=True,
+                location=current.manual_location,
+                detected_location=current.charging_site_name,
+                start_soc=current.start_soc,
+                current_soc=current.last_live_charging_soc,
+                energy_kwh=current.charger_energy_output_kwh,
+                charging_type=current.charging_type,
+            )
+
         for journey in await runtime["journey_storage"].get_all_journeys():
             summary = None
             if str(journey.date) == selected_date.isoformat():
