@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from homeassistant.components.select import SelectEntity
@@ -28,6 +29,7 @@ from .vehicle_context import (
     is_shared_entities_owner,
 )
 
+_LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
@@ -111,6 +113,11 @@ class FordTriplogVehicleContextSelect(SelectEntity, RestoreEntity):
         # Restore the vehicle selected before the restart. The stable
         # vehicle_id attribute is used, not the display label.
         last_state = await self.async_get_last_state()
+        _LOGGER.debug(
+            "Vehicle selector restore: last state=%s vehicle_id=%s",
+            last_state.state if last_state else None,
+            last_state.attributes.get("vehicle_id") if last_state else None,
+        )
         if last_state is not None:
             restore_selected_vehicle_id(
                 self.hass, last_state.attributes.get("vehicle_id")

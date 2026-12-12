@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Callable
 
 from homeassistant.core import HomeAssistant, callback
@@ -18,6 +19,8 @@ from .const import (
     SIGNAL_VEHICLE_LIST_UPDATED,
 )
 
+
+_LOGGER = logging.getLogger(__name__)
 
 VEHICLE_CONTEXT_KEY = "vehicle_context_id"
 VEHICLE_CONTEXT_MANUAL_KEY = "vehicle_context_manual"
@@ -264,6 +267,9 @@ def ensure_vehicle_context(
         else:
             if get_vehicle_runtime(hass, pending_id) is not None:
                 domain_data.pop(VEHICLE_CONTEXT_RESTORE_KEY, None)
+                _LOGGER.debug(
+                    "Vehicle context restored after load: vehicle %s", pending_id
+                )
                 return set_selected_vehicle_id(hass, pending_id)
 
     selected = get_selected_vehicle_id(hass, fallback=vehicle_id)
@@ -291,16 +297,25 @@ def restore_selected_vehicle_id(hass: HomeAssistant, vehicle_id: Any) -> bool:
 
     domain_data = _domain_data(hass)
     if domain_data.get(VEHICLE_CONTEXT_MANUAL_KEY):
+        _LOGGER.debug(
+            "Vehicle context restore skipped: vehicle %s already chosen in this runtime",
+            domain_data.get(VEHICLE_CONTEXT_KEY),
+        )
         return False
     try:
         restored_id = int(vehicle_id)
     except (TypeError, ValueError):
+        _LOGGER.debug("Vehicle context restore skipped: invalid value %r", vehicle_id)
         return False
     if get_vehicle_runtime(hass, restored_id) is None:
         domain_data[VEHICLE_CONTEXT_RESTORE_KEY] = restored_id
+        _LOGGER.debug(
+            "Vehicle context restore pending: vehicle %s not loaded yet", restored_id
+        )
         return False
     domain_data.pop(VEHICLE_CONTEXT_RESTORE_KEY, None)
     set_selected_vehicle_id(hass, restored_id)
+    _LOGGER.debug("Vehicle context restored: vehicle %s", restored_id)
     return True
 
 
