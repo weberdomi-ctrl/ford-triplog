@@ -1,0 +1,35 @@
+name: Tests
+
+# Runs every test in test/ plus basic checks on each push and pull request.
+# Replaces the former per-feature workflows, which each ran a few test files
+# only when certain paths changed.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install test tools
+        run: python -m pip install --upgrade pip pytest ruff
+
+      - name: Compile integration
+        run: python -m compileall -q custom_components/ford_triplog
+
+      - name: Lint (undefined names and syntax errors)
+        run: ruff check custom_components test --select F821,E9
+
+      - name: Run all tests
+        run: python -m pytest test -q
