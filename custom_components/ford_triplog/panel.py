@@ -11,9 +11,10 @@ from homeassistant.components.file_upload import process_uploaded_file
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .const import BUILD, DOMAIN
+from .const import BUILD, CONF_ODOMETER, CONF_SOC, CONF_TRACKER, DOMAIN
 from .journey import build_pause_id
 from .location_label import short_location
 from .route_history import async_build_route_feature_collection
@@ -30,6 +31,38 @@ def _vehicles(hass):
         for entry in hass.config_entries.async_entries(DOMAIN)
         if "charge_manager" in hass.data.get(DOMAIN, {}).get(entry.entry_id, {})
     }
+
+
+def _vehicle_picture_entity(hass, config):
+    """Return an entity whose entity_picture shows the vehicle, if any.
+
+    Prefers an image entity on the same device as the vehicle's source
+    entities (for example FordPass' vehicle image), then a source entity
+    that has its own entity_picture.
+    """
+    if not isinstance(config, dict):
+        return None
+    registry = er.async_get(hass)
+    sources = [config.get(key) for key in (CONF_TRACKER, CONF_ODOMETER, CONF_SOC)]
+    for entity_id in filter(None, sources):
+        entry = registry.async_get(entity_id)
+        if entry is None or entry.device_id is None:
+            continue
+        images = sorted(
+            (
+                item.entity_id
+                for item in er.async_entries_for_device(registry, entry.device_id)
+                if item.domain == "image" and item.disabled_by is None
+            ),
+            key=lambda image_id: "vehicle" not in image_id,
+        )
+        if images:
+            return images[0]
+    for entity_id in filter(None, sources):
+        state = hass.states.get(entity_id)
+        if state is not None and state.attributes.get("entity_picture"):
+            return entity_id
+    return None
 
 
 def _timestamp(value):
@@ -213,6 +246,9 @@ async def async_logbook(hass, connection, msg):
 
     connection.send_result(msg["id"], {
         "vehicles": vehicles,
+        "vehicle_picture_entity": _vehicle_picture_entity(
+            hass, hass.data[DOMAIN].get(entry_id, {}).get("config")
+        ) if entry_id else None,
         "entry_id": entry_id,
         "date": selected_date.isoformat(),
         "journeys": journeys,
