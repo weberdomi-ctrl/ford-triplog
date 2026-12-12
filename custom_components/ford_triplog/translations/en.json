@@ -722,6 +722,7 @@
         "title": "General settings",
         "description": "Configure Ford Triplog.",
         "data": {
+          "default_currency": "Default currency",
           "storage_read_backend": "Storage read backend",
           "smart_trip": "Enable Smart Trip",
           "smart_trip_timeout": "Smart Trip timeout (seconds)",

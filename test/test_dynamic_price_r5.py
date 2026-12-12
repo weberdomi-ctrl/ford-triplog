@@ -31,6 +31,18 @@ class PriceUnitR5Tests(unittest.TestCase):
         self.assertAlmostEqual(pricing.read_price_per_kwh(price(0.4071, "€/kWh"), "EUR"), 0.4071)
         self.assertAlmostEqual(pricing.read_price_per_kwh(price(0.4071, ""), "EUR"), 0.4071)
 
+    def test_other_currencies_use_matching_base_units(self):
+        for currency in ("GBP", "NOK", "PLN"):
+            with self.subTest(currency=currency):
+                self.assertEqual(
+                    pricing.read_price_per_kwh(price(0.347, f"{currency}/kWh"), currency),
+                    0.347,
+                )
+                self.assertIsNone(
+                    pricing.read_price_per_kwh(price(0.347, "EUR/kWh"), currency)
+                )
+        self.assertIsNone(pricing.read_price_per_kwh(price(34.7, "p/kWh"), "GBP"))
+
     def test_euro_cent_tibber_sensor(self):
         for unit in ("ct/kWh", "CT/KWH", "cts/kWh", "cent/kWh", "€ct/kWh", "EURct/kWh", " ct / kWh "):
             with self.subTest(unit=unit):
