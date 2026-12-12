@@ -1312,11 +1312,17 @@
       },
       "insurance_edit": {
         "title": "Versicherung bearbeiten",
-        "description": "Versicherungsperiode auswählen."
+        "description": "Versicherungsperiode auswählen.",
+        "data": {
+          "insurance_id": "Versicherung"
+        }
       },
       "insurance_delete": {
         "title": "Versicherung löschen",
-        "description": "Versicherungsperiode auswählen und löschen."
+        "description": "Versicherungsperiode auswählen und löschen.",
+        "data": {
+          "insurance_id": "Versicherung"
+        }
       },
       "insurance_form": {
         "title": "Versicherung",
@@ -1360,11 +1366,17 @@
       },
       "tax_edit": {
         "title": "Strassensteuer bearbeiten",
-        "description": "Steuerperiode auswählen."
+        "description": "Steuerperiode auswählen.",
+        "data": {
+          "tax_id": "Steuerperiode"
+        }
       },
       "tax_delete": {
         "title": "Strassensteuer löschen",
-        "description": "Steuerperiode auswählen und löschen."
+        "description": "Steuerperiode auswählen und löschen.",
+        "data": {
+          "tax_id": "Steuerperiode"
+        }
       },
       "tax_form": {
         "title": "Strassensteuer",
