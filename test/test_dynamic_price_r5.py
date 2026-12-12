@@ -41,7 +41,16 @@ class PriceUnitR5Tests(unittest.TestCase):
                 self.assertIsNone(
                     pricing.read_price_per_kwh(price(0.347, "EUR/kWh"), currency)
                 )
-        self.assertIsNone(pricing.read_price_per_kwh(price(34.7, "p/kWh"), "GBP"))
+
+    def test_uk_pence_sensor(self):
+        # Octopus Intelligent Go style rates (refs #113).
+        for unit in ("p/kWh", "P/KWH", "pence/kWh", "GBX/kWh", " p / kWh "):
+            with self.subTest(unit=unit):
+                self.assertAlmostEqual(pricing.read_price_per_kwh(price(34.7, unit), "GBP"), 0.347)
+                self.assertAlmostEqual(pricing.read_price_per_kwh(price(6.6, unit), "GBP"), 0.066)
+        for unit in ("GBP/kWh", "£/kWh"):
+            with self.subTest(unit=unit):
+                self.assertAlmostEqual(pricing.read_price_per_kwh(price(0.347, unit), "GBP"), 0.347)
 
     def test_euro_cent_tibber_sensor(self):
         for unit in ("ct/kWh", "CT/KWH", "cts/kWh", "cent/kWh", "€ct/kWh", "EURct/kWh", " ct / kWh "):
@@ -58,6 +67,10 @@ class PriceUnitR5Tests(unittest.TestCase):
         for value, unit, currency in (
             (40.71, "ct/kWh", "CHF"),
             (40.71, "Rp/kWh", "EUR"),
+            (34.7, "p/kWh", "EUR"),
+            (34.7, "p/kWh", "NOK"),
+            (34.7, "ct/kWh", "GBP"),
+            (0.347, "£/kWh", "EUR"),
             (40.71, "USD/kWh", "EUR"),
             (40.71, "EUR/MWh", "EUR"),
             (-1, "ct/kWh", "EUR"),

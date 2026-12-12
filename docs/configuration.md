@@ -841,6 +841,6 @@ For the most reliable results:
 
 ## Ford Triplog 2.7.0 — Dynamic charging tariffs
 
-Version 2.7.0 supports dynamic Home Assistant electricity-price entities alongside fixed home charging tariffs, with separate vehicle- and zone-specific tariff settings. Supported price units include `EUR/kWh`, `CHF/kWh`, `ct/kWh`, and `Rp/kWh`. Suitable external energy-meter data can supply the billable kWh independently of the vehicle-reported charging energy.
+Version 2.7.0 supports dynamic Home Assistant electricity-price entities alongside fixed home charging tariffs, with separate vehicle- and zone-specific tariff settings. Supported price units include `<CURRENCY>/kWh` for the configured currency (for example `EUR/kWh`, `CHF/kWh`, `GBP/kWh`), `ct/kWh` for EUR, `Rp/kWh` for CHF and `p/kWh` for GBP (since 2.8.0). Suitable external energy-meter data can supply the billable kWh independently of the vehicle-reported charging energy.
 
 For setup details and diagnostic attributes, see the [dynamic charging tariff guide](dynamic_charging_tariffs_2_7_beta.md), which was originally written for beta testing. The stable release notes document the final scope and limitations: [2.7.0 release notes](../RELEASE_2.7.0.md).
