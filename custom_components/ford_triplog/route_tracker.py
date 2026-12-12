@@ -18,8 +18,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from math import isfinite
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
 from homeassistant.core import Event, HomeAssistant, State
@@ -29,6 +30,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     CONF_ROUTE_GEOCODED_ENTITY,
     CONF_ROUTE_DEVICE_TRACKER_ENTITY,
+    CONF_ROUTE_SECONDARY_DEVICE_TRACKER_ENTITY,
     CONF_ROUTE_LATITUDE_ENTITY,
     CONF_ROUTE_LONGITUDE_ENTITY,
     CONF_ROUTE_SOURCE_TYPE,
@@ -50,7 +52,7 @@ from .osrm_client import (
     FordTriplogOSRMClient,
     FordTriplogOSRMError,
 )
-from .route_quality import normalize_tracker_attributes, geometry_coordinates
+from .route_quality import distance_m, normalize_tracker_attributes, geometry_coordinates
 from .route_matching import verified_osrm_match, RouteMatchRejected
 from .osrm_policy import skip_osrm_for_short_trip
 
@@ -106,6 +108,9 @@ class FordTriplogRouteTracker:
         self.device_tracker_entity = config.get(
             CONF_ROUTE_DEVICE_TRACKER_ENTITY
         )
+
+        self.secondary_tracker_entity = config.get(CONF_ROUTE_SECONDARY_DEVICE_TRACKER_ENTITY)
+        self._tracker_candidates: dict[str, list[dict[str, Any]]] = {}
 
         self.osrm_enabled = bool(
             config.get(CONF_OSRM_ENABLED, DEFAULT_OSRM_ENABLED)
@@ -181,6 +186,13 @@ class FordTriplogRouteTracker:
             self._remove_listener()
             self._remove_listener = None
 
+    def _uses_two_trackers(self) -> bool:
+        return (
+            self.source_type == ROUTE_SOURCE_HA_DEVICE_TRACKER
+            and bool(self.secondary_tracker_entity)
+            and self.secondary_tracker_entity != self.device_tracker_entity
+        )
+
     def _source_entities(self) -> list[str]:
         """Return configured source entities."""
 
@@ -194,7 +206,7 @@ class FordTriplogRouteTracker:
         if self.source_type == ROUTE_SOURCE_HA_DEVICE_TRACKER:
             return [
                 entity_id
-                for entity_id in (self.device_tracker_entity,)
+                for entity_id in dict.fromkeys((self.device_tracker_entity, self.secondary_tracker_entity))
                 if entity_id
             ]
 
@@ -230,6 +242,10 @@ class FordTriplogRouteTracker:
             )
 
             if stored_status in ("active", "paused"):
+                self._tracker_candidates = (
+                    stored.get("tracker_candidates") or {}
+                    if self._uses_two_trackers() else {}
+                )
                 raw_points = stored.get("points", [])
                 self.points = [
                     dict(point)
@@ -290,6 +306,7 @@ class FordTriplogRouteTracker:
         self.active_trip_id = None if paused else trip_id
         self.paused_trip_id = trip_id if paused else None
         self.points = []
+        self._tracker_candidates = {}
         self._last_coordinate = None
         self.route_source_type = self.source_type
         self._route_created_at = dt_util.now().isoformat()
@@ -367,6 +384,7 @@ class FordTriplogRouteTracker:
         self.active_trip_id = trip_id
         self.paused_trip_id = None
         self.points = []
+        self._tracker_candidates = {}
         self._last_coordinate = None
         self.route_source_type = self.source_type
         self._route_created_at = dt_util.now().isoformat()
@@ -456,6 +474,30 @@ class FordTriplogRouteTracker:
         )
         return True
 
+    @staticmethod
+    def _point_time(point):
+        timestamp = datetime.fromisoformat(point["timestamp"])
+        return (timestamp if timestamp.tzinfo else timestamp.replace(tzinfo=timezone.utc)).timestamp()
+
+    @staticmethod
+    def _select_tracker_candidate(candidates, start, end, priorities):
+        """Select the first moving trace compatible with both vehicle positions."""
+        start_time = FordTriplogRouteTracker._point_time(start)
+        end_time = FordTriplogRouteTracker._point_time(end)
+        for entity_id in priorities:
+            points = [
+                point for point in candidates.get(entity_id, [])
+                if start_time <= FordTriplogRouteTracker._point_time(point) <= end_time
+            ]
+            if len(points) < 2:
+                continue
+            if distance_m(start, points[0]) > 250 or distance_m(end, points[-1]) > 250:
+                continue
+            if max(distance_m(points[0], point) for point in points[1:]) < 25:
+                continue
+            return entity_id, points
+        return None, []
+
     async def async_finalize(
         self,
         *,
@@ -477,7 +519,8 @@ class FordTriplogRouteTracker:
             except asyncio.CancelledError:
                 pass
 
-        self._append_external_point(
+        start_point = self.points[0] if self.points else None
+        end_added = self._append_external_point(
             end_latitude,
             end_longitude,
             end_timestamp,
@@ -485,6 +528,22 @@ class FordTriplogRouteTracker:
 
         points = list(self.points)
         source_type = self.route_source_type
+        if self._uses_two_trackers():
+            entity_id = None
+            end_point = points[-1] if end_added else None
+            if start_point and not end_added and self._last_coordinate == (end_latitude, end_longitude):
+                end_point = dict(start_point, timestamp=str(end_timestamp or dt_util.now().isoformat()))
+            if start_point and end_point:
+                entity_id, selected = self._select_tracker_candidate(
+                    self._tracker_candidates, start_point, end_point,
+                    self._source_entities(),
+                )
+                if entity_id:
+                    points = [start_point, *selected, end_point]
+            if entity_id is None:
+                source_type = ROUTE_SOURCE_VEHICLE_FALLBACK
+            _LOGGER.info("Route Tracker selected %s for trip %s", entity_id or source_type, trip_id)
+
         created_at = self._route_created_at
 
         # Optional OSRM matching is deliberately performed only after the
@@ -502,6 +561,7 @@ class FordTriplogRouteTracker:
             and self.osrm_url
             and len(points) >= 2
             and not short_trip
+            and source_type != ROUTE_SOURCE_VEHICLE_FALLBACK
             and self._source_rejected_trip_id != trip_id
         ):
             try:
@@ -564,7 +624,7 @@ class FordTriplogRouteTracker:
                 )
 
         if osrm_match_status == "not_attempted":
-            if self._source_rejected_trip_id == trip_id:
+            if source_type == ROUTE_SOURCE_VEHICLE_FALLBACK:
                 osrm_match_status = "unavailable"
                 osrm_match_reason = "auxiliary_gps_source_rejected"
             elif not self.osrm_enabled or not self.osrm_url:
@@ -599,6 +659,7 @@ class FordTriplogRouteTracker:
         self.active_trip_id = None
         self.paused_trip_id = None
         self.points = []
+        self._tracker_candidates = {}
         self._last_coordinate = None
         self._route_created_at = None
         self._last_persist_monotonic = None
@@ -672,6 +733,23 @@ class FordTriplogRouteTracker:
             self._schedule_abrp_capture()
             return
 
+        if self._uses_two_trackers():
+            state = event.data.get("new_state")
+            if state is None or state.entity_id not in self._source_entities():
+                return
+            coordinates = self._read_coordinates(state)
+            if coordinates is None:
+                return
+            latitude, longitude, timestamp, extras = coordinates
+            if not (isfinite(latitude) and isfinite(longitude) and abs(latitude) <= 90 and abs(longitude) <= 180):
+                return
+            points = self._tracker_candidates.setdefault(state.entity_id, [])
+            if points and self._coordinate_from_point(points[-1]) == (latitude, longitude):
+                return
+            points.append(dict(timestamp=timestamp, latitude=latitude, longitude=longitude, **extras))
+            await self._persist_current_route("active", force=False)
+            return
+
         await self._capture_current_point(
             event.data.get("new_state")
         )
@@ -709,23 +787,42 @@ class FordTriplogRouteTracker:
                 self._debounce_task.cancel()
             self._debounce_task = None
 
-    def get_last_point(self) -> dict[str, Any] | None:
-        """Return the latest recorded raw route point."""
+    def get_last_point(
+        self, *, end_state: dict[str, Any] | None = None, end_time: datetime | None = None,
+    ) -> dict[str, Any] | None:
+        """Return the latest raw point eligible for this vehicle endpoint."""
+        points = self.get_recent_points(1, end_state=end_state, end_time=end_time)
+        return points[0] if points else None
 
-        if not self.points:
-            return None
+    def get_recent_points(
+        self, limit: int = 8, *,
+        end_state: dict[str, Any] | None = None,
+        end_time: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return a bounded tail from one recorded source, never live phone GPS.
 
-        return dict(self.points[-1])
-
-    def get_recent_points(self, limit: int = 8) -> list[dict[str, Any]]:
-        """Return a bounded copy of the final points of the current trip.
-
-        The parking validator uses the last two phone fixes to corroborate a
-        stationary parking location. Never fetch post-pause device location.
+        In dual mode the phone has to match both vehicle endpoints, just as
+        for the map. Without an endpoint, do not guess which phone travelled.
         """
         if limit <= 0:
             return []
-        return [dict(point) for point in self.points[-min(limit, 8):]]
+        points = self.points
+        if self._uses_two_trackers():
+            trip_id = self.active_trip_id or self.paused_trip_id
+            if (not trip_id or self._source_rejected_trip_id == trip_id
+                    or not points or end_state is None or end_time is None):
+                return []
+            coords = self._coordinate_from_point(end_state)
+            if coords is None:
+                return []
+            latitude, longitude = coords
+            if not (abs(latitude) <= 90 and abs(longitude) <= 180):
+                return []
+            end = dict(latitude=latitude, longitude=longitude, timestamp=end_time.isoformat())
+            _, points = self._select_tracker_candidate(
+                self._tracker_candidates, points[0], end, self._source_entities(),
+            )
+        return [dict(point) for point in points[-min(limit, 8):]]
 
     @staticmethod
     def _coordinate_from_point(
@@ -908,6 +1005,7 @@ class FordTriplogRouteTracker:
                 trip_id=trip_id,
                 source_type=self.route_source_type,
                 points=list(self.points),
+                **({"tracker_candidates": self._tracker_candidates} if self._uses_two_trackers() else {}),
                 status=status,
                 created_at=self._route_created_at,
             )
@@ -925,7 +1023,7 @@ class FordTriplogRouteTracker:
             state = (
                 changed_state
                 if changed_state is not None
-                and changed_state.entity_id == self.device_tracker_entity
+                and changed_state.entity_id in self._source_entities()
                 else self.hass.states.get(self.device_tracker_entity)
                 if self.device_tracker_entity
                 else None

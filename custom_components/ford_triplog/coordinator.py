@@ -3008,7 +3008,9 @@ class FordTriplogCoordinator(DataUpdateCoordinator):
             parking.get("ignition_off_at")
         ) if isinstance(parking, dict) else None
         recent_points = (
-            self.route_tracker.get_recent_points()
+            self.route_tracker.get_recent_points(
+                end_state=self.trip_end_state or state, end_time=off_at,
+            )
             if self.route_tracker is not None else []
         )
         pre_off_point = latest_pre_off_route_point(
@@ -3474,16 +3476,12 @@ class FordTriplogCoordinator(DataUpdateCoordinator):
             # Smart Trip keeps a snapshot from the real OFF edge. Reconcile
             # odometer lag and an accurate pre-OFF route point without waiting
             # for the 180s timeout or touching active trips.
-            parking_route_point = (
-                self.route_tracker.get_last_point()
-                if self.route_tracker is not None else None
-            )
             recent_route_points = (
-                self.route_tracker.get_recent_points()
+                self.route_tracker.get_recent_points(end_state=state, end_time=end_time)
                 if self.route_tracker is not None else []
             )
             self._stabilize_parked_position(
-                state, route_point=parking_route_point,
+                state, route_point=recent_route_points[-1] if recent_route_points else None,
                 route_points=recent_route_points, expected_end=end_time,
             )
             address = await self._get_address(state)
@@ -4601,7 +4599,10 @@ class FordTriplogCoordinator(DataUpdateCoordinator):
 
         route_point = None
         if self.route_tracker is not None:
-            route_point = self.route_tracker.get_last_point()
+            route_point = self.route_tracker.get_last_point(
+                end_state=end_state,
+                end_time=self._normalized_datetime(end_state.get("end_time")),
+            )
 
         route_latitude = (
             route_point.get("latitude")
@@ -4878,6 +4879,9 @@ class FordTriplogCoordinator(DataUpdateCoordinator):
                 end_state.get("gps_updated_at")
             )
 
+            # Keep the vehicle snapshot as the independent endpoint for
+            # tracker selection, even if trip-end validation uses a phone fix.
+            parking_end_state = dict(end_state)
             end_state = await self._validate_trip_end_gps(
                 end_state,
                 fresh_gps_state,
@@ -4888,14 +4892,14 @@ class FordTriplogCoordinator(DataUpdateCoordinator):
             # plausible vehicle position wins; if REST is still stale, a
             # validated last Route Tracker point may be used as a fallback.
             # No post-OFF phone movement is accepted by the parking helper.
-            parked_route_point = (
-                self.route_tracker.get_last_point()
-                if self.route_tracker is not None else None
-            )
             recent_route_points = (
-                self.route_tracker.get_recent_points()
+                self.route_tracker.get_recent_points(
+                    end_state=parking_end_state,
+                    end_time=self._normalized_datetime(parking_end_state.get("end_time")),
+                )
                 if self.route_tracker is not None else []
             )
+            parked_route_point = recent_route_points[-1] if recent_route_points else None
             self._stabilize_parked_position(
                 fresh_gps_state or self._read_vehicle_state(),
                 route_point=parked_route_point,

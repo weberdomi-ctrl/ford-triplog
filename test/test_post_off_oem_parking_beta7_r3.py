@@ -146,7 +146,7 @@ class PostOffFordGpsTests(unittest.TestCase):
     def test_coordinator_handles_both_update_and_finalize_paths(self):
         text = (ROOT / "custom_components" / "ford_triplog" / "coordinator.py").read_text()
         self.assertGreaterEqual(text.count("confirmed_post_off_oem_parking_fix("), 2)
-        self.assertIn("self.route_tracker.get_last_point()", text)
+        self.assertIn("self.route_tracker.get_last_point(", text)
         self.assertIn("self._schedule_parking_position_save(refreshed)", text)
         self.assertIn("gps_timestamp_source", text)
 

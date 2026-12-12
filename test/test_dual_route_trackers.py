@@ -1,0 +1,92 @@
+"""Regression checks for the two-phone route selection."""
+import ast
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from unittest import TestCase
+
+from test_osrm_chunk_guard_beta7_r10 import quality
+from test_trip_start_position_beta7_r1 import ACTUAL, OFF, STALE, parked, parking, phone_point, stable_vehicle
+
+source = Path(__file__).resolve().parents[1] / "custom_components/ford_triplog/route_tracker.py"
+module = ast.parse(source.read_text())
+tracker = next(node for node in module.body if isinstance(node, ast.ClassDef))
+tracker.body = [
+    node for node in tracker.body
+    if getattr(node, "name", None) in {
+        "_point_time", "_select_tracker_candidate", "_coordinate_from_point",
+        "get_last_point", "get_recent_points",
+    }
+]
+namespace = dict(Any=Any, datetime=datetime, timezone=timezone, distance_m=quality.distance_m)
+exec(compile(ast.Module(body=[tracker], type_ignores=[]), str(source), "exec"), namespace)
+Tracker = namespace["FordTriplogRouteTracker"]
+select = Tracker._select_tracker_candidate
+
+
+def point(minute, longitude):
+    return dict(timestamp=f"2026-12-07T10:{minute:02}:00+00:00", latitude=47, longitude=longitude)
+
+
+class DualRouteTrackerTests(TestCase):
+    def test_secondary_wins_when_primary_stays_home(self):
+        start, end = point(0, 8), point(10, 8.10)
+        primary = [point(1, 8), point(9, 8.0001)]
+        secondary = [point(1, 8.001), point(9, 8.099)]
+        self.assertEqual(select({"a": primary, "b": secondary}, start, end, ["a", "b"]),
+                         ("b", secondary))
+
+    def test_primary_wins_when_both_match(self):
+        start, end = point(0, 8), point(10, 8.10)
+        trace = [point(1, 8.001), point(9, 8.099)]
+        self.assertEqual(select({"a": trace, "b": trace}, start, end, ["a", "b"]),
+                         ("a", trace))
+
+    def test_stationary_round_trip_and_out_of_window_points_are_rejected(self):
+        start, end = point(0, 8), point(10, 8)
+        stationary = [point(1, 8), point(9, 8.0001), point(11, 8.10)]
+        self.assertEqual(select({"a": stationary}, start, end, ["a", "b"]), (None, []))
+
+    def test_parking_fallback_uses_only_the_matching_phone_pre_stop(self):
+        tracker = Tracker()
+        tracker._uses_two_trackers = lambda: True
+        tracker._source_entities = lambda: ["primary", "secondary"]
+        tracker.active_trip_id = None
+        tracker.paused_trip_id = "trip"
+        tracker._source_rejected_trip_id = None
+        start = phone_point(120, lat=STALE[0], lon=STALE[1])
+        first = phone_point(115, lat=STALE[0], lon=STALE[1] + 0.0001)
+        near_end = phone_point(12, lat=ACTUAL[0] + 0.00005)
+        last = phone_point(3)
+        tracker.points = [start]
+        tracker._tracker_candidates = {
+            "primary": [first, phone_point(2, lat=STALE[0], lon=STALE[1])],
+            "secondary": [first, near_end, last, phone_point(-1)],
+        }
+        endpoint = dict(latitude=ACTUAL[0], longitude=ACTUAL[1])
+        points = tracker.get_recent_points(end_state=endpoint, end_time=OFF)
+        self.assertEqual(points, [first, near_end, last])
+        self.assertEqual(tracker.get_last_point(end_state=endpoint, end_time=OFF), last)
+        self.assertEqual(tracker.get_recent_points(2, end_state=endpoint, end_time=OFF), [near_end, last])
+        self.assertIsNot(points[-1], last)
+
+        snapshot = dict(parked(), source="vehicle_tracker_pending_ignition_off", gps_updated_at=None)
+        result = parking.stabilize_parking_snapshot(
+            snapshot, stable_vehicle(), OFF + timedelta(seconds=5),
+            route_point=points[-1], route_points=points,
+        )
+        self.assertEqual(parking.coordinates(result), ACTUAL)
+        self.assertEqual(result["source"], "parked_route_fix_corrob_pre_off")
+
+        self.assertEqual(tracker.get_recent_points(), [])
+        self.assertEqual(tracker.get_recent_points(end_state=dict(latitude=0, longitude=0), end_time=OFF), [])
+        tracker._source_rejected_trip_id = "trip"
+        self.assertIsNone(tracker.get_last_point(end_state=endpoint, end_time=OFF))
+
+    def test_single_tracker_tail_does_not_require_an_endpoint(self):
+        tracker = Tracker()
+        tracker._uses_two_trackers = lambda: False
+        tracker.points = [point(i, 8) for i in range(10)]
+        self.assertEqual(tracker.get_recent_points(100), tracker.points[-8:])
+        self.assertEqual(tracker.get_last_point(), tracker.points[-1])
+        self.assertEqual(tracker.get_recent_points(0), [])
