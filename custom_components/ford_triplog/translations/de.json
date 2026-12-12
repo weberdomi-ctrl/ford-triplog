@@ -131,7 +131,8 @@
           "osrm_settings": "OSRM-Routenglättung",
           "vehicle_sensors": "Fahrzeugsensoren",
           "vehicle_settings": "Fahrzeug",
-          "home_tariff_settings": "Heimladetarife"
+          "home_tariff_settings": "Heimladetarife",
+          "parser_profiles": "Parser-Profile"
         },
         "menu_option_descriptions": {
           "general_settings": "Fahrten-, Lade-, Fahrzeug- und Tarifoptionen bearbeiten.",
@@ -141,7 +142,8 @@
           "osrm_settings": "Optionalen lokalen OSRM-Dienst für die Routenglättung einrichten und die Verbindung testen.",
           "vehicle_sensors": "Die von Ford Triplog verwendeten Fahrzeug-Entitäten ändern.",
           "vehicle_settings": "Erkannte Fahrzeugidentität anzeigen und den Fahrzeugnamen ändern.",
-          "home_tariff_settings": "Jahresbezogene Tarifzeiträume für das Laden zuhause verwalten."
+          "home_tariff_settings": "Jahresbezogene Tarifzeiträume für das Laden zuhause verwalten.",
+          "parser_profiles": "Eigene Belegprofile ansehen, bearbeiten und löschen."
         }
       },
       "import_charging_sites": {
@@ -686,6 +688,8 @@
         "title": "Positionsquelle des Routen-Trackers",
         "description": "Konfiguriere die Entitäten für die ausgewählte Positionsquelle: {source_type}.",
         "data": {
+          "route_device_tracker_entity": "Primärer GPS-Tracker",
+          "route_secondary_device_tracker_entity": "Zweiter GPS-Tracker",
           "route_latitude_entity": "Breitengrad-Sensor",
           "route_longitude_entity": "Längengrad-Sensor",
           "route_geocoded_entity": "Geocoded-Location-Sensor"
@@ -700,6 +704,7 @@
         "title": "Allgemeine Einstellungen",
         "description": "Allgemeine Einstellungen von Ford Triplog konfigurieren.",
         "data": {
+          "default_currency": "Standardwährung",
           "smart_trip": "Smart Trip aktivieren",
           "smart_trip_timeout": "Smart-Trip-Timeout (Sekunden)",
           "charging_site_country": "Land der Ladeort-Datenbank",
@@ -1558,6 +1563,40 @@
         "data": {
           "vehicle_id": "Fahrzeug"
         }
+      },
+      "parser_profiles": {
+        "title": "Parser-Profile",
+        "data": {
+          "profile_id": "Profil"
+        }
+      },
+      "parser_profiles_empty": {
+        "title": "Parser-Profile",
+        "description": "Keine eigenen Parser-Profile vorhanden.",
+        "menu_options": {
+          "settings": "Einstellungen"
+        }
+      },
+      "parser_profile_actions": {
+        "title": "{profile}",
+        "menu_options": {
+          "parser_profile_edit": "Ansehen und bearbeiten",
+          "parser_profile_delete": "Löschen",
+          "parser_profiles": "Parser-Profile"
+        }
+      },
+      "parser_profile_edit": {
+        "title": "Parser-Profil bearbeiten",
+        "data": {
+          "profile_json": "Profilregeln (JSON)"
+        }
+      },
+      "parser_profile_delete": {
+        "title": "Parser-Profil löschen",
+        "description": "Möchtest du {profile} löschen?",
+        "data": {
+          "confirm": "Löschen bestätigen"
+        }
       }
     },
     "error": {
@@ -1608,6 +1647,7 @@
       "export_failed": "Der CSV-Export konnte nicht erstellt werden. Prüfe das Home-Assistant-Protokoll für weitere Details.",
       "charge_delete_failed": "Der Ladevorgang konnte nicht vollständig gelöscht werden.",
       "charge_not_suspicious": "Dieser Ladevorgang erfüllt die Kriterien für eine sichere Löschung nicht.",
+      "duplicate_route_tracker": "Wähle zwei verschiedene GPS-Tracker.",
       "ford_triplog_entity_not_allowed": "Ford-Triplog-Entitäten können nicht als Datenquelle verwendet werden.",
       "route_rebuild_confirmation_required": "Die Aktion muss bestätigt werden.",
       "route_rebuild_failed": "Die Routen-Wartung konnte nicht abgeschlossen werden. Prüfe das Home-Assistant-Protokoll für Details.",
@@ -1652,7 +1692,9 @@
       "cost_invalid_frequency": "Zahlungsintervall ist ungültig.",
       "cost_negative_amount": "Betrag darf nicht negativ sein.",
       "cost_invalid_amount": "Betrag ungültig. Bitte eine Zahl eingeben.",
-      "cost_invalid_duration": "Laufzeit ungültig. Bitte Monate prüfen."
+      "cost_invalid_duration": "Laufzeit ungültig. Bitte Monate prüfen.",
+      "invalid_parser_profile": "Ungültiges Profil. Prüfe Profil-ID, Erkennungsregeln und reguläre Ausdrücke.",
+      "parser_profile_write_failed": "Die Änderung konnte nicht gespeichert werden."
     },
     "abort": {
       "no_financing_contracts": "Keine Finanzierungsverträge vorhanden.",

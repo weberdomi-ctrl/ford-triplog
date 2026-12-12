@@ -4502,6 +4502,18 @@ class FordTriplogDatabase:
             )
             return []
 
+    async def delete_user_receipt_parser_profile(self, profile_id: str) -> None:
+        """Remove a user parser profile from the shared database."""
+
+        def _delete() -> None:
+            with sqlite3.connect(self.db_path) as db:
+                db.execute(
+                    "DELETE FROM user_receipt_parser_profiles WHERE profile_id = ?",
+                    (profile_id,),
+                )
+
+        await self.hass.async_add_executor_job(_delete)
+
     async def save_user_receipt_parser_profile(
         self,
         profile: dict[str, Any],

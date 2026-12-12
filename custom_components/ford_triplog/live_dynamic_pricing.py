@@ -6,6 +6,7 @@ not invent historical prices from a sensor's current state.
 """
 from __future__ import annotations
 
+import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 
@@ -20,9 +21,10 @@ def _number(value):
 def read_price_per_kwh(state, currency):
     """Read a price normalized to the configured currency per kWh.
 
-    EUR/kWh and CHF/kWh remain supported. German Tibber/evcc price sensors
-    may report euro cents (ct/kWh) or Swiss rappen (Rp/kWh); normalize those
-    units before recording price boundaries so the actual interval costs
+    <CURRENCY>/kWh is supported for any ISO 4217 code. German Tibber/evcc
+    price sensors may report euro cents (ct/kWh), Swiss sensors rappen
+    (Rp/kWh) and UK sensors pence (p/kWh); normalize those units before
+    recording price boundaries so the actual interval costs
     always use the base currency. Reject mismatched currencies rather than
     silently treating cents as euros or rappen as francs.
     """
@@ -31,7 +33,7 @@ def read_price_per_kwh(state, currency):
     ):
         return None
     currency = str(currency or "").strip().upper()
-    if currency not in ("EUR", "CHF"):
+    if re.fullmatch(r"[A-Z]{3}", currency) is None:
         return None
     unit = (
         str(state.attributes.get("unit_of_measurement") or "")
@@ -41,11 +43,15 @@ def read_price_per_kwh(state, currency):
         .replace("\u00a0", "")
         .replace("\u202f", "")
     )
-    whole = {"EUR": {"EUR/KWH", "€/KWH"}, "CHF": {"CHF/KWH"}}[currency]
+    whole = {f"{currency}/KWH"}
+    symbol = {"EUR": "€", "GBP": "£"}.get(currency)
+    if symbol:
+        whole.add(f"{symbol}/KWH")
     subunit = {
         "EUR": {"CT/KWH", "CTS/KWH", "CENT/KWH", "CENTS/KWH", "€CT/KWH", "EURCT/KWH"},
         "CHF": {"RP/KWH", "RAPPEN/KWH", "CHFCT/KWH"},
-    }[currency]
+        "GBP": {"P/KWH", "PENCE/KWH", "GBX/KWH"},
+    }.get(currency, ())
     # Preserve legacy unitless sensors; users must configure these in
     # base currency units, as before R5.
     if not unit or unit in whole:

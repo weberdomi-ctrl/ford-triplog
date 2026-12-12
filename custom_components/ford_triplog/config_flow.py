@@ -15,7 +15,9 @@ Release: Beta 5 / Release 4
 
 from __future__ import annotations
 
+import json
 import re
+import sqlite3
 from .date_input import parse_user_date, normalize_user_date
 
 import logging
@@ -41,11 +43,13 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 
 from .countries import COUNTRIES
+from .currency import CONF_DEFAULT_CURRENCY, EUROPEAN_CURRENCIES, is_currency_code
 from .pending_charging_site_storage import PendingChargingSiteStorage
 from .user_charging_site_storage import UserChargingSiteStorage
 from .user_place_storage import (
@@ -127,6 +131,7 @@ from .const import (
     CONF_ROUTE_LONGITUDE_ENTITY,
     CONF_ROUTE_GEOCODED_ENTITY,
     CONF_ROUTE_DEVICE_TRACKER_ENTITY,
+    CONF_ROUTE_SECONDARY_DEVICE_TRACKER_ENTITY,
     ROUTE_SOURCE_ABRP,
     ROUTE_SOURCE_HA_GEOCODED,
     ROUTE_SOURCE_HA_DEVICE_TRACKER,
@@ -3945,6 +3950,134 @@ class FordTriplogOptionsFlow(OptionsFlow):
             raise HomeAssistantError("Receipt storage is not initialized")
         return storage
 
+    async def async_step_parser_profiles(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """List custom parser profiles and open the selected profile."""
+        profiles = await self._get_receipt_storage().async_list_user_parser_profiles()
+        if not profiles:
+            return self.async_show_menu(
+                step_id="parser_profiles_empty", menu_options=["settings"]
+            )
+
+        options = [
+            {"value": profile["profile_id"], "label": profile.get("name") or profile["profile_id"]}
+            for profile in profiles
+        ]
+        if user_input is not None:
+            selected_id = user_input["profile_id"]
+            for profile in profiles:
+                if profile["profile_id"] == selected_id:
+                    self._selected_parser_profile = profile
+                    return await self.async_step_parser_profile_actions()
+
+        return self.async_show_form(
+            step_id="parser_profiles",
+            data_schema=vol.Schema(
+                {vol.Required("profile_id"): selector.SelectSelector({"options": options})}
+            ),
+        )
+
+    async def async_step_parser_profile_actions(self, user_input=None) -> ConfigFlowResult:
+        """Show available actions for the selected custom profile."""
+        profile = self._selected_parser_profile
+        return self.async_show_menu(
+            step_id="parser_profile_actions",
+            menu_options=["parser_profile_edit", "parser_profile_delete", "parser_profiles"],
+            description_placeholders={"profile": profile.get("name") or profile["profile_id"]},
+        )
+
+    async def async_step_parser_profile_edit(self, user_input=None) -> ConfigFlowResult:
+        """Display the complete profile and save validated rule edits."""
+        profile = self._selected_parser_profile
+        payload = json.dumps(profile, ensure_ascii=False, indent=2)
+        errors = {}
+        if user_input is not None:
+            payload = user_input["profile_json"]
+            try:
+                updated = json.loads(payload)
+                if (
+                    not isinstance(updated, dict)
+                    or updated.get("profile_id") != profile["profile_id"]
+                    or not isinstance(updated.get("name"), str)
+                    or not updated["name"].strip()
+                    or not isinstance(updated.get("match"), dict)
+                    or not isinstance(updated.get("fields"), dict)
+                ):
+                    raise ValueError("Invalid profile structure")
+
+                match = updated["match"]
+                for key in ("required_contains", "optional_contains"):
+                    terms = match.get(key, [])
+                    if not isinstance(terms, list) or any(
+                        not isinstance(term, str) or not term.strip() for term in terms
+                    ):
+                        raise ValueError("Invalid match terms")
+                if not match.get("required_contains") and not match.get("optional_contains"):
+                    raise ValueError("Missing match terms")
+                if not 0 < float(updated.get("match_threshold", 0.6)) <= 1:
+                    raise ValueError("Invalid match threshold")
+                int(updated.get("priority", 0))
+                for rule in updated["fields"].values():
+                    if not isinstance(rule, dict):
+                        raise ValueError("Invalid field rule")
+                    patterns = rule.get("patterns", [])
+                    if isinstance(patterns, str):
+                        patterns = [patterns]
+                    if not isinstance(patterns, list):
+                        raise ValueError("Invalid field patterns")
+                    for pattern in patterns:
+                        compiled = re.compile(pattern)
+                        if compiled.groups and not rule.get("join_groups"):
+                            if not 0 <= int(rule.get("group", 1)) <= compiled.groups:
+                                raise ValueError("Invalid regex group")
+            except (ValueError, TypeError, OverflowError, re.error):
+                errors["base"] = "invalid_parser_profile"
+            else:
+                try:
+                    await self._get_receipt_storage().async_create_user_parser_profile(updated)
+                except (OSError, sqlite3.Error):
+                    errors["base"] = "parser_profile_write_failed"
+                else:
+                    return await self.async_step_parser_profiles()
+
+        return self.async_show_form(
+            step_id="parser_profile_edit",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("profile_json", default=payload): selector.TextSelector(
+                        selector.TextSelectorConfig(multiline=True)
+                    )
+                }
+            ),
+            errors=errors,
+        )
+
+    async def async_step_parser_profile_delete(self, user_input=None) -> ConfigFlowResult:
+        """Confirm deletion of the selected custom profile."""
+        profile = self._selected_parser_profile
+        errors = {}
+        if user_input is not None:
+            if not user_input.get("confirm"):
+                return await self.async_step_parser_profile_actions()
+            try:
+                await self._get_receipt_storage().async_delete_user_parser_profile(
+                    profile["profile_id"]
+                )
+            except (OSError, sqlite3.Error):
+                errors["base"] = "parser_profile_write_failed"
+            else:
+                return await self.async_step_parser_profiles()
+
+        return self.async_show_form(
+            step_id="parser_profile_delete",
+            data_schema=vol.Schema(
+                {vol.Required("confirm", default=False): selector.BooleanSelector()}
+            ),
+            errors=errors,
+            description_placeholders={"profile": profile.get("name") or profile["profile_id"]},
+        )
+
     async def async_step_receipt_management(
         self,
         user_input: dict[str, Any] | None = None,
@@ -6340,6 +6473,7 @@ class FordTriplogOptionsFlow(OptionsFlow):
                 "route_tracker_settings",
                 "osrm_settings",
                 "ocr_settings",
+                "parser_profiles",
                 "init",
             ],
             description_placeholders={
@@ -6801,13 +6935,18 @@ class FordTriplogOptionsFlow(OptionsFlow):
             if source_type == ROUTE_SOURCE_HA_GEOCODED:
                 route_keys = (CONF_ROUTE_GEOCODED_ENTITY,)
             elif source_type == ROUTE_SOURCE_HA_DEVICE_TRACKER:
-                route_keys = (CONF_ROUTE_DEVICE_TRACKER_ENTITY,)
+                route_keys = (CONF_ROUTE_DEVICE_TRACKER_ENTITY, CONF_ROUTE_SECONDARY_DEVICE_TRACKER_ENTITY)
             else:
                 route_keys = (
                     CONF_ROUTE_LATITUDE_ENTITY,
                     CONF_ROUTE_LONGITUDE_ENTITY,
                 )
-            if _contains_ford_triplog_input(self.hass, user_input, route_keys):
+            if (
+                source_type == ROUTE_SOURCE_HA_DEVICE_TRACKER
+                and user_input.get(CONF_ROUTE_SECONDARY_DEVICE_TRACKER_ENTITY) == user_input[CONF_ROUTE_DEVICE_TRACKER_ENTITY]
+            ):
+                errors["base"] = "duplicate_route_tracker"
+            elif _contains_ford_triplog_input(self.hass, user_input, route_keys):
                 errors["base"] = "ford_triplog_entity_not_allowed"
             else:
                 updated_options = dict(context_entry.options)
@@ -6839,6 +6978,10 @@ class FordTriplogOptionsFlow(OptionsFlow):
                     updated_options.pop(CONF_ROUTE_LONGITUDE_ENTITY, None)
                     updated_options.pop(CONF_ROUTE_GEOCODED_ENTITY, None)
 
+                updated_options[CONF_ROUTE_SECONDARY_DEVICE_TRACKER_ENTITY] = (
+                    user_input.get(CONF_ROUTE_SECONDARY_DEVICE_TRACKER_ENTITY)
+                    if source_type == ROUTE_SOURCE_HA_DEVICE_TRACKER else None
+                )
                 self.hass.config_entries.async_update_entry(
                     context_entry,
                     options=updated_options,
@@ -6873,6 +7016,15 @@ class FordTriplogOptionsFlow(OptionsFlow):
                         default=context_config.get(
                             CONF_ROUTE_DEVICE_TRACKER_ENTITY,
                         ),
+                    ): selector.EntitySelector(
+                        selector.EntitySelectorConfig(
+                            domain="device_tracker",
+                            exclude_entities=blocked_trackers,
+                        )
+                    ),
+                    vol.Optional(
+                        CONF_ROUTE_SECONDARY_DEVICE_TRACKER_ENTITY,
+                        description={"suggested_value": context_config.get(CONF_ROUTE_SECONDARY_DEVICE_TRACKER_ENTITY)},
                     ): selector.EntitySelector(
                         selector.EntitySelectorConfig(
                             domain="device_tracker",
@@ -7163,7 +7315,7 @@ class FordTriplogOptionsFlow(OptionsFlow):
         if user_input is not None:
             self._zone_tariff_mode = user_input["tariff_mode"]
             if self._zone_tariff_mode == "seasonal":
-                await store.async_save_vehicle(vehicle_id=self._zone_tariff_vehicle_id, zone_id=zone_id, mode="seasonal", currency=current.get("currency", "CHF"))
+                await store.async_save_vehicle(vehicle_id=self._zone_tariff_vehicle_id, zone_id=zone_id, mode="seasonal", currency=current.get("currency") or await self._async_default_currency())
                 return await self.async_step_zone_seasonal_menu()
             return await self.async_step_zone_tariff_values()
         periods = await store.async_load_vehicle_periods(self._zone_tariff_vehicle_id, zone_id) if current.get("mode") == "seasonal" else []
@@ -7216,7 +7368,7 @@ class FordTriplogOptionsFlow(OptionsFlow):
                     energy_sensor=user_input.get("energy_sensor"),
                     energy_meter_mode=user_input.get("energy_meter_mode", "auto"),
                     interval_minutes=int(user_input.get("interval_minutes", 15)),
-                    currency=user_input.get("currency", "CHF"),
+                    currency=user_input["currency"],
                 )
             except (ValueError, TypeError):
                 errors["base"] = "invalid_tariff"
@@ -7244,7 +7396,8 @@ class FordTriplogOptionsFlow(OptionsFlow):
                 ]))
             )
             schema[vol.Required("interval_minutes", default=str(values.get("interval_minutes", 15)))] = selector.SelectSelector(selector.SelectSelectorConfig(options=["5", "15", "30", "60"]))
-        schema[vol.Required("currency", default=values.get("currency", "CHF"))] = selector.SelectSelector(selector.SelectSelectorConfig(options=["CHF", "EUR"]))
+        currency = values.get("currency") or await self._async_default_currency()
+        schema[vol.Required("currency", default=currency)] = self._currency_selector(currency)
         return self.async_show_form(step_id="zone_tariff_values", data_schema=vol.Schema(schema), errors=errors)
 
     async def async_step_zone_seasonal_menu(self, user_input=None) -> ConfigFlowResult:
@@ -7304,11 +7457,12 @@ class FordTriplogOptionsFlow(OptionsFlow):
             else:
                 return await self.async_step_zone_seasonal_menu()
         from datetime import date as _date
+        currency = current["currency"] if current else await self._async_default_currency()
         schema = {
             vol.Required("valid_from", default=_date.fromisoformat(current["valid_from"]) if current else _date.today()): selector.DateSelector(),
             vol.Required("valid_to", default=_date.fromisoformat(current["valid_to"]) if current else _date(_date.today().year, 12, 31)): selector.DateSelector(),
             vol.Required("price_per_kwh", default=float(current["price_per_kwh"]) if current else 0.0): vol.All(vol.Coerce(float), vol.Range(min=0)),
-            vol.Required("currency", default=current["currency"] if current else "CHF"): selector.SelectSelector(selector.SelectSelectorConfig(options=["CHF", "EUR"])),
+            vol.Required("currency", default=currency): self._currency_selector(currency),
         }
         if period_id is not None:
             schema[vol.Optional("delete", default=False)] = selector.BooleanSelector()
@@ -9117,6 +9271,29 @@ class FordTriplogOptionsFlow(OptionsFlow):
         opts=[selector.SelectOptionDict(value=str(x["document_id"]),label=f"{x['original_filename']} · {x['document_type']}") for x in items]
         return self.async_show_form(step_id="vehicle_document_delete",data_schema=vol.Schema({vol.Required("document_id"):selector.SelectSelector(selector.SelectSelectorConfig(options=opts))}))
 
+    def _currency_store(self) -> Store:
+        """Return the shared settings store for all Triplog vehicles."""
+        domain_data = self.hass.data.setdefault(DOMAIN, {})
+        store = domain_data.get("currency_store")
+        if store is None:
+            store = domain_data["currency_store"] = Store(
+                self.hass, 1, f"{DOMAIN}.currency"
+            )
+        return store
+
+    async def _async_default_currency(self) -> str:
+        settings = await self._currency_store().async_load() or {}
+        currency = settings.get(CONF_DEFAULT_CURRENCY) or self.hass.config.currency
+        return currency if is_currency_code(currency) else "CHF"
+
+    @staticmethod
+    def _currency_selector(current: str) -> selector.SelectSelector:
+        return selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=sorted(set(EUROPEAN_CURRENCIES) | {current})
+            )
+        )
+
     async def async_step_general_settings(
         self,
         user_input: dict[str, Any] | None = None,
@@ -9126,7 +9303,12 @@ class FordTriplogOptionsFlow(OptionsFlow):
         context_entry = self._get_context_config_entry()
         context_config = self._get_context_config()
 
+        default_currency = await self._async_default_currency()
         if user_input is not None:
+            user_input = dict(user_input)
+            currency = user_input.pop(CONF_DEFAULT_CURRENCY, default_currency)
+            if is_currency_code(currency):
+                await self._currency_store().async_save({CONF_DEFAULT_CURRENCY: currency})
             updated_options = dict(context_entry.options)
             updated_options.update(user_input)
 
@@ -9139,7 +9321,10 @@ class FordTriplogOptionsFlow(OptionsFlow):
         return self.async_show_form(
             step_id="general_settings",
             data_schema=self.add_suggested_values_to_schema(
-                self._build_options_schema(),
+                self._build_options_schema().extend(
+                    {vol.Required(CONF_DEFAULT_CURRENCY, default=default_currency):
+                     self._currency_selector(default_currency)}
+                ),
                 context_config,
             ),
         )

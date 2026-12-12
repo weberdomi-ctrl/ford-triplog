@@ -1,0 +1,911 @@
+const MAPLIBRE_ASSETS = "https://cdn.jsdelivr.net/npm/maplibre-gl@5.12.0/dist";
+const BASEMAP_STYLES = {
+  dark: "https://tiles.openfreemap.org/styles/dark",
+  light: "https://tiles.openfreemap.org/styles/liberty",
+};
+const SWISS_IMAGERY = "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg";
+const MAP_MODE_KEY = "ford-triplog-map-mode";
+
+let mapLibrary;
+function loadMapLibrary() {
+  if (!mapLibrary) {
+    mapLibrary = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = `${MAPLIBRE_ASSETS}/maplibre-gl.js`;
+      script.integrity = "sha384-7+0QVD3+GoeOjaW35yTmpj0FR1K45ugw4ZUY0qEFomHSmAude6e9nB6/Xy5aPnzQ";
+      script.crossOrigin = "anonymous";
+      script.onload = () => {
+        if (window.maplibregl?.Map) resolve(window.maplibregl);
+        else reject(new Error("MapLibre is unavailable"));
+      };
+      script.onerror = () => {
+        script.remove();
+        reject(new Error("MapLibre could not be loaded"));
+      };
+      document.head.append(script);
+    }).catch((error) => {
+      mapLibrary = null;
+      throw error;
+    });
+  }
+  return mapLibrary;
+}
+
+const elementName = "ford-triplog-logbook";
+// One color per drive, shared by the timeline and the map.
+const TRIP_COLORS = ["#ff304f", "#2f7ff5", "#f59f00", "#12b886", "#ae3ec9", "#00a2c7", "#e8590c", "#5c7cfa"];
+const LIVE_REFRESH_MS = 60000;
+const ICONS = {
+  trip: "mdi:car",
+  charge: "mdi:ev-station",
+  pause: "mdi:map-marker-outline",
+};
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined && text !== null) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function icon(name) {
+  const node = element("ha-icon");
+  node.setAttribute("icon", name);
+  return node;
+}
+
+function field(form, name, label, type, value = "") {
+  const wrapper = element("label", label);
+  const input = element("input");
+  input.name = name;
+  input.type = type;
+  input.value = value ?? "";
+  if (type === "number") {
+    input.min = "0";
+    input.step = "any";
+  }
+  wrapper.append(input);
+  form.append(wrapper);
+  return input;
+}
+
+// "Wiesentalstrasse 4, 8730 Uznach" -> "Uznach"; "Home" -> "Home".
+function placeName(text) {
+  if (!text) return null;
+  const parts = String(text).split(",").map((part) => part.trim()).filter(Boolean);
+  if (!parts.length) return null;
+  const last = parts[parts.length - 1].replace(/^(?:[A-Z]{1,2}-)?\d{4,5}\s+/, "");
+  return last || parts[0];
+}
+
+const STYLE = `
+  :host { display: block; min-height: 100%; color: var(--primary-text-color);
+    background: var(--lovelace-background, var(--primary-background-color));
+    --tl-radius: var(--ha-card-border-radius, 12px);
+    --tl-card: var(--card-background-color, var(--ha-card-background));
+    --tl-line: var(--divider-color);
+    --tl-muted: var(--secondary-text-color);
+    --tl-accent: var(--primary-color);
+    --tl-soft: var(--secondary-background-color); }
+  main { margin: auto; max-width: 84rem; padding: 0 1rem 2rem; }
+  header { display: flex; align-items: center; gap: .5rem; min-height: 56px; }
+  header h1 { flex: 1; }
+  .vehicle-picture { height: 64px; max-width: 12rem; object-fit: contain; margin-block: .25rem; }
+  .vehicle-picture[hidden] { display: none; }
+  @media (max-width: 600px) { .vehicle-picture { height: 40px; max-width: 7rem; } }
+  h1 { font-size: 1.5rem; font-weight: 500; margin: 0; }
+  h2 { font-size: 1rem; font-weight: 500; margin: 0; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .25rem 0 1rem; }
+  .day { display: flex; align-items: center; gap: .25rem; }
+  select, input, button { box-sizing: border-box; font: inherit; color: inherit;
+    border: 1px solid var(--tl-line); border-radius: 8px; padding: .45rem .65rem;
+    background: var(--tl-card); min-height: 38px; }
+  select:focus-visible, input:focus-visible, button:focus-visible, .card:focus-visible {
+    outline: 2px solid var(--tl-accent); outline-offset: 1px; }
+  button { cursor: pointer; display: inline-flex; align-items: center; gap: .35rem; }
+  button:hover { background: var(--tl-soft); }
+  button:disabled { cursor: default; opacity: .6; }
+  button.icon { padding: .45rem; min-width: 38px; justify-content: center; }
+  button.ghost { border-color: transparent; background: transparent; color: var(--tl-accent); padding-inline: .4rem; }
+  button.ghost:hover { background: var(--tl-soft); }
+  button.primary { color: var(--text-primary-color, #fff); background: var(--tl-accent); border-color: var(--tl-accent); }
+  button ha-icon { --mdc-icon-size: 18px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: .6rem; margin-bottom: 1rem; }
+  .kpi { background: var(--tl-card); border: 1px solid var(--tl-line); border-radius: var(--tl-radius); padding: .7rem .9rem; }
+  .kpi span { display: block; font-size: .8rem; color: var(--tl-muted); }
+  .kpi b { display: block; font-size: 1.35rem; font-weight: 500; margin-top: .15rem; overflow-wrap: anywhere; }
+  @media (max-width: 600px) {
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .kpi b { font-size: 1.1rem; }
+  }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 1rem; align-items: start; }
+  .map-column { position: sticky; top: 1rem; }
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: minmax(0, 1fr); }
+    .map-column { position: static; order: -1; }
+  }
+  .timeline { list-style: none; margin: 0; padding: 0; position: relative; }
+  .timeline::before { content: ""; position: absolute; left: 4.15rem; top: .5rem; bottom: .5rem;
+    width: 2px; background: var(--tl-line); }
+  .item { display: grid; grid-template-columns: 3.1rem 2.2rem minmax(0, 1fr); gap: 0 .5rem;
+    align-items: start; padding: .3rem 0; }
+  .time { font-size: .85rem; color: var(--tl-muted); text-align: right; padding-top: .55rem;
+    font-variant-numeric: tabular-nums; }
+  .dot { position: relative; z-index: 1; width: 2.2rem; height: 2.2rem; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+    background: var(--tl-card); border: 2px solid var(--tl-line); color: var(--tl-muted); }
+  .dot ha-icon { --mdc-icon-size: 18px; }
+  .trip .dot { border-color: var(--trip-color, var(--tl-accent)); color: var(--trip-color, var(--tl-accent)); }
+  .trip.selected .card { border-color: var(--trip-color, var(--tl-accent)); box-shadow: inset 3px 0 0 var(--trip-color, var(--tl-accent)); }
+  .live .dot { animation: pulse 2s ease-in-out infinite; }
+  .live .label::after { content: ""; display: inline-block; width: .5rem; height: .5rem; margin-left: .4rem;
+    border-radius: 50%; background: var(--success-color, #43a047); vertical-align: middle; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 .35rem color-mix(in srgb, var(--success-color, #43a047) 25%, transparent); } }
+  @media (prefers-reduced-motion: reduce) { .live .dot { animation: none; } }
+  .charge .dot { border-color: var(--success-color, #43a047); color: var(--success-color, #43a047); }
+  .card { background: var(--tl-card); border: 1px solid var(--tl-line); border-radius: var(--tl-radius);
+    padding: .65rem .85rem; min-width: 0; }
+  .trip .card { cursor: pointer; }
+  .trip .card:hover { border-color: var(--tl-muted); }
+  .title { font-weight: 500; overflow-wrap: anywhere; }
+  .chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .4rem; }
+  .chip { font-size: .8rem; padding: .1rem .5rem; border-radius: 999px; background: var(--tl-soft);
+    color: var(--tl-muted); white-space: nowrap; }
+  .line { padding-top: .5rem; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .6rem; min-width: 0; }
+  .line .label { font-weight: 500; }
+  .line .meta { color: var(--tl-muted); overflow-wrap: anywhere; }
+  .line .note { width: 100%; color: var(--tl-muted); font-style: italic; }
+  .line > button.icon { margin-left: auto; }
+  .line form, .line .actions { width: 100%; }
+  .actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .2rem; }
+  details { margin-top: .4rem; }
+  summary { cursor: pointer; color: var(--tl-accent); font-size: .9rem; width: fit-content; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: .3rem .9rem; margin: .5rem 0 0; font-size: .9rem; }
+  dt { color: var(--tl-muted); }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  .map-card { background: var(--tl-card); border: 1px solid var(--tl-line); border-radius: var(--tl-radius); padding: .75rem; }
+  .map-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-bottom: .6rem; }
+  .map-header label { display: flex; align-items: center; gap: .4rem; font-size: .9rem; color: var(--tl-muted); }
+  .map-buttons { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .6rem; }
+  .route-map { height: clamp(18rem, 60vh, 38rem); border-radius: 10px; overflow: hidden; background: var(--tl-soft); }
+  .map-empty { height: 14rem; border-radius: 10px; background: var(--tl-soft); color: var(--tl-muted);
+    display: flex; align-items: center; justify-content: center; text-align: center; padding: 1rem; }
+  .empty { background: var(--tl-card); border: 1px dashed var(--tl-line); border-radius: var(--tl-radius);
+    padding: 2rem 1rem; text-align: center; color: var(--tl-muted); }
+  form { margin: .6rem 0 0; padding: .8rem; border-radius: 10px; background: var(--tl-soft);
+    display: grid; gap: .6rem; cursor: default; }
+  form h2 { font-size: .95rem; }
+  label { display: grid; gap: .25rem; font-size: .9rem; }
+  [role=status] { color: var(--tl-muted); }
+  [role=alert] { color: var(--error-color); }
+  p { margin: .4rem 0; }
+  p:empty { display: none; }
+`;
+
+class FordTriplogLogbook extends HTMLElement {
+  set hass(value) {
+    const wasDark = this._hass?.themes?.darkMode;
+    this._hass = value;
+    if (this.mapMode === "auto" && wasDark !== value?.themes?.darkMode) this.updateBasemap();
+    if (this.isConnected && !this.main) this.start();
+    this.updatePicture();
+  }
+
+  set narrow(value) {
+    this._narrow = value;
+    if (this.menu) this.menu.narrow = value;
+  }
+
+  connectedCallback() {
+    if (this._hass && !this.main) this.start();
+    else if (this.routeTarget) void this.showRoute(this.routeTarget);
+    if (this.hasLive) this.startLiveRefresh();
+  }
+
+  disconnectedCallback() {
+    this.routeRequest = null;
+    this.clearMap();
+    this.stopLiveRefresh();
+  }
+
+  start() {
+    this.lang = this._hass.language?.startsWith("de") ? "de" : "en";
+    this.mapMode = "auto";
+    try {
+      const saved = localStorage.getItem(MAP_MODE_KEY);
+      if (["auto", "light", "dark", "swiss-imagery"].includes(saved)) this.mapMode = saved;
+    } catch {
+      // Storage may be disabled in embedded browsers.
+    }
+    const root = this.attachShadow({ mode: "open" });
+    this.main = element("main");
+
+    const header = element("header");
+    this.menu = element("ha-menu-button");
+    this.menu.hass = this._hass;
+    this.menu.narrow = this._narrow;
+    this.picture = element("img", null, "vehicle-picture");
+    this.picture.alt = "";
+    this.picture.hidden = true;
+    this.picture.addEventListener("error", () => { this.picture.hidden = true; });
+    header.append(
+      this.menu, element("h1", "Triplog"), this.picture,
+      this.iconButton("mdi:refresh", this.t("Refresh", "Aktualisieren"), () => this.load()),
+    );
+
+    const toolbar = element("div", null, "toolbar");
+    this.vehicle = element("select");
+    this.vehicle.setAttribute("aria-label", this.t("Vehicle", "Fahrzeug"));
+    this.vehicle.addEventListener("change", () => this.load());
+    const day = element("div", null, "day");
+    this.day = element("input");
+    this.day.type = "date";
+    this.day.setAttribute("aria-label", this.t("Date", "Datum"));
+    this.day.addEventListener("change", () => { if (this.day.value) this.load(); });
+    day.append(
+      this.iconButton("mdi:chevron-left", this.t("Previous day", "Vorheriger Tag"), () => this.shiftDay(-1)),
+      this.day,
+      this.iconButton("mdi:chevron-right", this.t("Next day", "Nächster Tag"), () => this.shiftDay(1)),
+      this.button(this.t("Today", "Heute"), () => {
+        this.day.value = "";
+        this.load();
+      }),
+    );
+    toolbar.append(this.vehicle, day);
+
+    this.status = element("p");
+    this.status.setAttribute("role", "status");
+    this.error = element("p");
+    this.error.setAttribute("role", "alert");
+    this.kpis = element("section", null, "kpis");
+    this.kpis.setAttribute("aria-label", this.t("Day summary", "Tagesübersicht"));
+
+    const layout = element("div", null, "layout");
+    const timelineColumn = element("section");
+    timelineColumn.setAttribute("aria-label", this.t("Timeline", "Tagesablauf"));
+    this.timeline = element("ol", null, "timeline");
+    timelineColumn.append(this.timeline);
+    const mapColumn = element("aside", null, "map-column");
+    this.mapCard = element("div", null, "map-card");
+    mapColumn.append(this.mapCard);
+    layout.append(timelineColumn, mapColumn);
+
+    this.main.append(header, toolbar, this.status, this.error, this.kpis, layout);
+    const style = element("style", STYLE);
+    const mapStyle = element("link");
+    mapStyle.rel = "stylesheet";
+    mapStyle.href = `${MAPLIBRE_ASSETS}/maplibre-gl.css`;
+    mapStyle.integrity = "sha384-mnM9NG1099tBMNxdDQNDKIxYcn/fmqQXFJvbT5l1MsrWvzfxBEffceBsw75/cW2R";
+    mapStyle.crossOrigin = "anonymous";
+    this.mapStyleReady = new Promise((resolve) => {
+      mapStyle.addEventListener("load", () => resolve(true), { once: true });
+      mapStyle.addEventListener("error", () => resolve(false), { once: true });
+    });
+    root.append(style, mapStyle, this.main);
+    this.load();
+  }
+
+  // The image URL carries an access token that Home Assistant rotates,
+  // so read it from the live state whenever hass updates.
+  updatePicture() {
+    if (!this.picture) return;
+    const url = this.pictureEntity
+      ? this._hass?.states?.[this.pictureEntity]?.attributes?.entity_picture : null;
+    if (!url) {
+      this.picture.hidden = true;
+      this.picture.removeAttribute("src");
+      return;
+    }
+    if (this.picture.getAttribute("src") !== url) {
+      this.picture.hidden = false;
+      this.picture.src = url;
+    }
+    this.picture.alt = this.vehicle?.selectedOptions?.[0]?.textContent ?? "";
+  }
+
+  t(english, german) {
+    return this.lang === "de" ? german : english;
+  }
+
+  button(label, action, className) {
+    const button = element("button", label, className);
+    button.type = "button";
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      action(event);
+    });
+    return button;
+  }
+
+  iconButton(iconName, label, action) {
+    const button = this.button(null, action, "icon");
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    button.append(icon(iconName));
+    return button;
+  }
+
+  shiftDay(days) {
+    const current = this.day.value ? new Date(`${this.day.value}T12:00:00`) : new Date();
+    current.setDate(current.getDate() + days);
+    const pad = (value) => String(value).padStart(2, "0");
+    this.day.value = `${current.getFullYear()}-${pad(current.getMonth() + 1)}-${pad(current.getDate())}`;
+    this.load();
+  }
+
+  number(value, digits = 1) {
+    return new Intl.NumberFormat(this.lang, { maximumFractionDigits: digits }).format(value);
+  }
+
+  measure(value, unit, digits = 1) {
+    return value == null || value === "" ? null : `${this.number(Number(value), digits)} ${unit}`;
+  }
+
+  money(value, currency) {
+    if (value == null) return null;
+    try {
+      return new Intl.NumberFormat(this.lang, { style: "currency", currency: currency || "CHF" }).format(value);
+    } catch {
+      return `${this.number(value, 2)} ${currency ?? ""}`.trim();
+    }
+  }
+
+  async load() {
+    const request = Symbol();
+    this.request = request;
+    this.status.textContent = this.t("Loading…", "Wird geladen…");
+    this.error.textContent = "";
+    this.routeRequest = null;
+    this.routeTarget = null;
+    this.clearMap();
+    this.stopLiveRefresh();
+    const query = { type: "ford_triplog/logbook" };
+    if (this.vehicle.value) query.entry_id = this.vehicle.value;
+    if (this.day.value) query.date = this.day.value;
+
+    try {
+      const data = await this._hass.callWS(query);
+      if (request !== this.request) return;
+      this.vehicle.replaceChildren();
+      for (const [id, name] of Object.entries(data.vehicles)) {
+        const option = element("option", String(name).replace(/^Ford Triplog\s*[–-]\s*/, ""));
+        option.value = id;
+        this.vehicle.append(option);
+      }
+      this.vehicle.value = data.entry_id ?? "";
+      this.day.value = data.date;
+      this.pictureEntity = data.vehicle_picture_entity ?? null;
+      this.updatePicture();
+      this.status.textContent = "";
+      this.assignTripColors(data.rows);
+      this.renderSummary(data.rows);
+      this.renderTimeline(data.rows);
+      this.renderMapCard(data);
+      this.hasLive = data.rows.some((row) => row.live);
+      if (this.hasLive) this.startLiveRefresh();
+    } catch (error) {
+      if (request !== this.request) return;
+      this.status.textContent = "";
+      this.error.textContent = error.message ?? String(error);
+      if (error.code === "not_found") this.vehicle.replaceChildren();
+    }
+  }
+
+  renderSummary(rows) {
+    const trips = rows.filter((row) => row.type === "trip");
+    const charges = rows.filter((row) => row.type === "charge");
+    const sum = (items, key) => items.reduce((total, item) => total + (Number(item[key]) || 0), 0);
+    const distance = sum(trips, "distance_km");
+    const energy = sum(trips, "energy_used_kwh");
+    const driving = sum(trips, "duration_seconds");
+    const priced = charges.filter((row) => row.cost_total != null);
+    const currencies = new Set(priced.map((row) => row.currency || ""));
+    const tiles = [
+      [this.t("Distance", "Distanz"), trips.length ? this.measure(distance, "km") : null],
+      [this.t("Driving time", "Fahrzeit"), driving ? this.duration(driving) : null],
+      [this.t("Energy used", "Fahrenergie"), energy ? this.measure(energy, "kWh") : null],
+      [this.t("Consumption", "Verbrauch"), energy && distance ? this.measure(energy / distance * 100, "kWh/100 km") : null],
+      [this.t("Charged", "Geladen"), charges.length ? this.measure(sum(charges, "energy_kwh"), "kWh") : null],
+      [this.t("Charging cost", "Ladekosten"), priced.length && currencies.size === 1
+        ? this.money(sum(priced, "cost_total"), [...currencies][0]) : null],
+    ].filter(([, value]) => value);
+    this.kpis.replaceChildren(...tiles.map(([label, value]) => {
+      const tile = element("div", null, "kpi");
+      tile.append(element("span", label), element("b", value));
+      return tile;
+    }));
+    this.kpis.hidden = !tiles.length;
+  }
+
+  assignTripColors(rows) {
+    this.tripColors = new Map();
+    rows.filter((row) => row.trip_id).forEach((row, index) => {
+      this.tripColors.set(row.trip_id, TRIP_COLORS[index % TRIP_COLORS.length]);
+    });
+  }
+
+  startLiveRefresh() {
+    this.stopLiveRefresh();
+    this.liveTimer = setInterval(() => void this.refreshLive(), LIVE_REFRESH_MS);
+  }
+
+  stopLiveRefresh() {
+    if (this.liveTimer) clearInterval(this.liveTimer);
+    this.liveTimer = null;
+  }
+
+  // Update the summary and timeline while a charge is running, without
+  // reloading the map or closing open forms.
+  async refreshLive() {
+    if (!this.isConnected || this.timeline.querySelector("form")) return;
+    const request = this.request;
+    try {
+      const data = await this._hass.callWS({
+        type: "ford_triplog/logbook", entry_id: this.vehicle.value, date: this.day.value,
+      });
+      if (request !== this.request) return;
+      this.assignTripColors(data.rows);
+      this.renderSummary(data.rows);
+      this.renderTimeline(data.rows);
+      this.highlightTrip(this.routeTarget?.trip_id);
+      this.hasLive = data.rows.some((row) => row.live);
+      if (!this.hasLive) this.stopLiveRefresh();
+    } catch {
+      // Keep the last view; the next interval tries again.
+    }
+  }
+
+  renderTimeline(rows) {
+    this.timeline.replaceChildren();
+    if (!rows.length) {
+      this.timeline.append(element(
+        "li",
+        this.t("No drives or charges on this day.", "An diesem Tag gibt es keine Fahrten oder Ladungen."),
+        "empty",
+      ));
+      return;
+    }
+    for (const row of rows) this.timeline.append(this.renderItem(row));
+  }
+
+  renderItem(row) {
+    const item = element("li", null, `item ${row.type}${row.live ? " live" : ""}`);
+    if (row.trip_id) {
+      item.dataset.tripId = row.trip_id;
+      const color = this.tripColors?.get(row.trip_id);
+      if (color) item.style.setProperty("--trip-color", color);
+    }
+    const time = element("div", this.clock(row.start_time), "time");
+    const dot = element("div", null, "dot");
+    dot.append(icon(ICONS[row.type] ?? "mdi:circle-small"));
+    const body = row.type === "trip" ? this.renderTrip(row)
+      : row.type === "charge" ? this.renderCharge(row)
+        : this.renderStop(row);
+    item.append(time, dot, body);
+    return item;
+  }
+
+  renderTrip(row) {
+    const card = element("div", null, "card");
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    const from = placeName(row.start_location) ?? "?";
+    const to = placeName(row.end_location) ?? "?";
+    const title = from === to ? from : `${from} → ${to}`;
+    card.setAttribute("aria-label", `${this.t("Show route", "Route anzeigen")}: ${title}`);
+    card.append(element("div", title, "title"));
+    const chips = element("div", null, "chips");
+    const soc = [row.start_soc, row.end_soc].every((value) => value != null)
+      ? `${this.number(row.start_soc, 0)} → ${this.number(row.end_soc, 0)} %` : null;
+    for (const value of [
+      this.measure(row.distance_km, "km"),
+      row.duration_seconds == null ? null : this.duration(row.duration_seconds),
+      this.measure(row.consumption_kwh_100km, "kWh/100 km"),
+      soc,
+    ]) {
+      if (value) chips.append(element("span", value, "chip"));
+    }
+    card.append(chips, this.tripDetails(row));
+    const select = () => this.showRoute({ trip_id: row.trip_id, start_time: row.start_time, label: title });
+    card.addEventListener("click", (event) => {
+      if (!row.trip_id || event.target.closest("details, form, button")) return;
+      void select();
+    });
+    card.addEventListener("keydown", (event) => {
+      if (row.trip_id && (event.key === "Enter" || event.key === " ") && event.target === card) {
+        event.preventDefault();
+        void select();
+      }
+    });
+    return card;
+  }
+
+  renderCharge(row) {
+    if (row.live) return this.renderLiveCharge(row);
+    const body = element("div", null, "line");
+    body.append(element("span", this.t("Charging", "Laden"), "label"));
+    const meta = [
+      row.location || row.detected_location,
+      this.measure(row.energy_kwh, "kWh"),
+      this.money(row.cost_total, row.currency),
+    ].filter(Boolean).join(" · ");
+    if (meta) body.append(element("span", meta, "meta"));
+    if (row.note) body.append(element("span", row.note, "note"));
+    const actions = element("div", null, "actions");
+    for (const receipt of row.receipts ?? []) {
+      const button = this.button(receipt.name, () => this.downloadReceipt(receipt));
+      button.prepend(icon("mdi:paperclip"));
+      actions.append(button);
+    }
+    const edit = this.button(this.t("Costs and receipts", "Kosten und Belege"), () => this.editRow(row, body), "ghost");
+    edit.prepend(icon("mdi:pencil-outline"));
+    actions.append(edit);
+    body.append(actions);
+    return body;
+  }
+
+  renderLiveCharge(row) {
+    const body = element("div", null, "line");
+    body.append(element("span", this.t("Charging now", "Lädt gerade"), "label"));
+    const soc = row.start_soc != null && row.current_soc != null
+      ? `${this.number(row.start_soc, 0)} → ${this.number(row.current_soc, 0)} %`
+      : this.measure(row.current_soc ?? row.start_soc, "%", 0);
+    const meta = [
+      row.location || row.detected_location,
+      soc,
+      row.energy_kwh ? this.measure(row.energy_kwh, "kWh") : null,
+    ].filter(Boolean).join(" · ");
+    if (meta) body.append(element("span", meta, "meta"));
+    return body;
+  }
+
+  renderStop(row) {
+    const body = element("div", null, "line");
+    const details = row.details ?? {};
+    body.append(element("span", details.title || this.t("Stop", "Halt"), "label"));
+    const meta = [
+      row.duration_seconds == null ? null : this.duration(row.duration_seconds),
+      details.location || row.detected_location,
+      details.category,
+      this.money(details.cost_total, details.currency),
+    ].filter(Boolean).join(" · ");
+    if (meta) body.append(element("span", meta, "meta"));
+    const edit = this.iconButton("mdi:pencil-outline", this.t("Edit stop", "Halt bearbeiten"), () => this.editRow(row, body));
+    edit.classList.add("ghost");
+    body.append(edit);
+    if (details.note) body.append(element("span", details.note, "note"));
+    return body;
+  }
+
+  clock(value) {
+    return new Intl.DateTimeFormat(this.lang, {
+      timeStyle: "short", timeZone: this._hass.config.time_zone,
+    }).format(new Date(value));
+  }
+
+  tripDetails(row) {
+    const details = element("details");
+    details.append(element("summary", this.t("Details", "Details")));
+    const fields = element("dl");
+    const soc = [row.start_soc, row.end_soc].every((value) => value != null)
+      ? `${row.start_soc} → ${row.end_soc} %`
+      : this.measure(row.start_soc ?? row.end_soc, "%");
+    for (const [label, value] of [
+      [this.t("From", "Start"), row.start_location],
+      [this.t("To", "Ziel"), row.end_location],
+      [this.t("Time", "Zeit"), row.end_time ? `${this.clock(row.start_time)}–${this.clock(row.end_time)}` : null],
+      [this.t("Driving time", "Fahrzeit"), row.duration_seconds == null ? null : this.duration(row.duration_seconds)],
+      [this.t("Energy", "Energie"), this.measure(row.energy_used_kwh, "kWh", 2)],
+      [this.t("Consumption", "Verbrauch"), this.measure(row.consumption_kwh_100km, "kWh/100 km")],
+      [this.t("Average speed", "Ø Tempo"), this.measure(row.average_speed_kmh, "km/h")],
+      [this.t("Battery", "Batterie"), soc],
+      [this.t("SOC used", "SOC-Verbrauch"), this.measure(row.soc_used, "%")],
+      [this.t("SOC recovered", "SOC-Rekuperation"), row.soc_recovered > 0 ? this.measure(row.soc_recovered, "%") : null],
+    ]) {
+      if (value != null && value !== "") fields.append(element("dt", label), element("dd", value));
+    }
+    details.append(fields);
+    return details;
+  }
+
+  renderMapCard(data) {
+    this.mapCard.replaceChildren();
+    const journeys = (data.journeys ?? []).filter((journey) => journey.has_trips);
+    const trips = data.rows.filter((row) => row.trip_id);
+    this.mapJourneys = journeys;
+    if (!journeys.length && !trips.length) {
+      this.mapCard.append(element("div", this.t("No route on this day.", "An diesem Tag gibt es keine Route."), "map-empty"));
+      return;
+    }
+    const latest = trips.at(-1);
+    void this.showRoute(journeys.length
+      ? this.journeyTarget(journeys[0], 0, journeys.length)
+      : { trip_id: latest.trip_id, start_time: latest.start_time });
+  }
+
+  journeyTarget(journey, index, count) {
+    return {
+      journey_id: journey.journey_id,
+      start_time: journey.start_time,
+      label: count > 1 ? `${this.t("Journey", "Journey")} ${index + 1}` : this.t("Whole journey", "Ganze Journey"),
+    };
+  }
+
+  clearMap() {
+    this.mapResize?.disconnect();
+    this.routeMap?.remove();
+    this.mapResize = null;
+    this.routeMap = null;
+  }
+
+  basemapStyle() {
+    if (this.mapMode === "dark" || this.mapMode === "light") return BASEMAP_STYLES[this.mapMode];
+    return BASEMAP_STYLES[this._hass?.themes?.darkMode ? "dark" : "light"];
+  }
+
+  updateBasemap() {
+    this.routeMap?.setStyle(this.basemapStyle(), { diff: false });
+  }
+
+  mapHeader(title) {
+    const header = element("div", null, "map-header");
+    const label = element("label", this.t("Map", "Karte"));
+    const select = element("select");
+    for (const [value, name] of [
+      ["auto", this.t("Automatic", "Automatisch")],
+      ["light", this.t("Light", "Hell")],
+      ["dark", this.t("Dark", "Dunkel")],
+      ["swiss-imagery", this.t("Aerial imagery (Switzerland)", "Luftbild Schweiz")],
+    ]) {
+      const option = element("option", name);
+      option.value = value;
+      select.append(option);
+    }
+    select.value = this.mapMode;
+    select.addEventListener("change", () => {
+      this.mapMode = select.value;
+      try {
+        localStorage.setItem(MAP_MODE_KEY, this.mapMode);
+      } catch {
+        // The selection remains active for this panel session.
+      }
+      this.updateBasemap();
+    });
+    label.append(select);
+    header.append(element("h2", title), label);
+    return header;
+  }
+
+  mapButtons(target) {
+    const journeys = this.mapJourneys ?? [];
+    const buttons = element("div", null, "map-buttons");
+    journeys.forEach((journey, index) => {
+      if (target.journey_id === journey.journey_id) return;
+      const journeyTarget = this.journeyTarget(journey, index, journeys.length);
+      const button = this.button(journeyTarget.label, () => this.showRoute(journeyTarget));
+      button.prepend(icon("mdi:map-outline"));
+      buttons.append(button);
+    });
+    return buttons.childElementCount ? buttons : null;
+  }
+
+  // MapLibre expression: color each drive like its timeline entry.
+  routeColor() {
+    const pairs = [...(this.tripColors ?? new Map())].flat();
+    return pairs.length ? ["match", ["get", "trip_id"], ...pairs, TRIP_COLORS[0]] : TRIP_COLORS[0];
+  }
+
+  highlightTrip(tripId) {
+    for (const node of this.timeline.querySelectorAll(".item.trip")) {
+      node.classList.toggle("selected", Boolean(tripId) && node.dataset.tripId === tripId);
+    }
+  }
+
+  async showRoute(target) {
+    const request = Symbol();
+    this.routeRequest = request;
+    this.routeTarget = target;
+    this.clearMap();
+    this.highlightTrip(target.trip_id);
+    const title = target.journey_id
+      ? (target.label ?? this.t("Whole journey", "Ganze Journey"))
+      : `${this.t("Route", "Route")} · ${target.label ?? this.clock(target.start_time)}`;
+    const status = element("p", this.t("Loading route…", "Route wird geladen…"));
+    status.setAttribute("role", "status");
+    const buttons = this.mapButtons(target);
+    this.mapCard.replaceChildren(this.mapHeader(title), ...(buttons ? [buttons] : []), status);
+    if (this._narrow && target.trip_id) this.mapCard.scrollIntoView({ block: "nearest", behavior: "smooth" });
+
+    try {
+      const route = await this._hass.callWS({
+        type: "ford_triplog/logbook/route", entry_id: this.vehicle.value,
+        ...(target.journey_id ? { journey_id: target.journey_id } : { trip_id: target.trip_id }),
+      });
+      if (this.routeRequest !== request) return;
+      if (!route.features.length) {
+        status.textContent = this.t("No route recorded.", "Keine Route gespeichert.");
+        return;
+      }
+      const [styleReady, library] = await Promise.all([this.mapStyleReady, loadMapLibrary()]);
+      if (this.routeRequest !== request) return;
+      if (!styleReady) throw new Error(this.t("Map stylesheet could not be loaded.", "Kartenstil konnte nicht geladen werden."));
+
+      const container = element("div", null, "route-map");
+      container.setAttribute("aria-label", title);
+      this.mapCard.append(container);
+      const bounds = new library.LngLatBounds();
+      for (const feature of route.features) {
+        for (const coordinate of feature.geometry.coordinates) bounds.extend(coordinate);
+      }
+      const fitOptions = { padding: 28, maxZoom: 17, animate: false };
+      const map = new library.Map({
+        container, style: this.basemapStyle(), bounds,
+        fitBoundsOptions: fitOptions,
+        maxZoom: 19, scrollZoom: false,
+      });
+      // Re-fit the route when the map's size settles (sticky column,
+      // panel layout), until the user pans or zooms themselves.
+      let userMoved = false;
+      const markMoved = (event) => { if (event.originalEvent) userMoved = true; };
+      map.on("movestart", markMoved);
+      map.on("zoomstart", markMoved);
+      const refit = () => {
+        map.resize();
+        if (!userMoved) map.fitBounds(bounds, fitOptions);
+      };
+      this.routeMap = map;
+      map.addControl(new library.NavigationControl({ showCompass: false }), "top-left");
+      map.on("style.load", () => {
+        if (this.routeRequest !== request) return;
+        if (this.mapMode === "swiss-imagery") {
+          map.addSource("triplog-imagery", {
+            type: "raster", tiles: [SWISS_IMAGERY], tileSize: 256, minzoom: 8, maxzoom: 19,
+            bounds: [5.95, 45.8, 10.5, 47.82],
+            attribution: '<a href="https://www.swisstopo.admin.ch/">© swisstopo</a>',
+          });
+          const firstLabel = map.getStyle().layers.find((layer) => layer.type === "symbol");
+          map.addLayer({ id: "triplog-imagery", type: "raster", source: "triplog-imagery" }, firstLabel?.id);
+        }
+        map.addSource("triplog-route", { type: "geojson", data: route });
+        for (const direct of [false, true]) {
+          map.addLayer({
+            id: direct ? "triplog-route-direct" : "triplog-route-recorded",
+            type: "line",
+            source: "triplog-route",
+            filter: ["==", ["coalesce", ["get", "direct_line"], false], direct],
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: {
+              "line-color": this.routeColor(), "line-width": 4,
+              ...(direct ? { "line-dasharray": [2, 2] } : {}),
+            },
+          });
+        }
+        status.remove();
+        refit();
+      });
+      map.on("error", () => {
+        if (this.routeRequest === request && status.isConnected) {
+          status.textContent = this.t("Basemap could not be loaded.", "Grundkarte konnte nicht geladen werden.");
+        }
+      });
+      this.mapResize = new ResizeObserver(refit);
+      this.mapResize.observe(container);
+    } catch (error) {
+      if (this.routeRequest === request) {
+        this.clearMap();
+        this.mapCard.querySelector(".route-map")?.remove();
+        status.textContent = error.message ?? String(error);
+      }
+    }
+  }
+
+  duration(seconds) {
+    const minutes = Math.round(seconds / 60);
+    const hours = Math.floor(minutes / 60);
+    return hours ? `${hours} ${this.t("hr", "Std.")} ${minutes % 60} min` : `${minutes} min`;
+  }
+
+  async downloadReceipt(receipt) {
+    try {
+      const response = await this._hass.fetchWithAuth(`/api/ford_triplog/receipts/${encodeURIComponent(receipt.id)}`);
+      if (!response.ok) throw new Error(this.t("Could not open receipt.", "Beleg konnte nicht geöffnet werden."));
+      const url = URL.createObjectURL(await response.blob());
+      const link = element("a");
+      link.href = url;
+      link.download = receipt.name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch (error) {
+      this.error.textContent = error.message ?? String(error);
+    }
+  }
+
+  async attachReceipt(entry_id, charge_id, file) {
+    const body = new FormData();
+    body.append("file", file);
+    const response = await this._hass.fetchWithAuth("/api/file_upload", { method: "POST", body });
+    if (!response.ok) throw new Error(this.t("Receipt upload failed.", "Beleg konnte nicht hochgeladen werden."));
+    const { file_id } = await response.json();
+    await this._hass.callWS({ type: "ford_triplog/logbook/attach_receipt", entry_id, charge_id, file_id });
+  }
+
+  form(container, title, save) {
+    const form = element("form");
+    form.append(element("h2", title));
+    const error = element("p");
+    error.setAttribute("role", "alert");
+    const actions = element("div", null, "actions");
+    const submit = element("button", this.t("Save", "Speichern"), "primary");
+    const cancel = this.button(this.t("Cancel", "Abbrechen"), () => form.remove());
+    actions.append(submit, cancel);
+    form.addEventListener("click", (event) => event.stopPropagation());
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      submit.disabled = true;
+      cancel.disabled = true;
+      error.textContent = "";
+      try {
+        await save(new FormData(form));
+        await this.load();
+      } catch (reason) {
+        error.textContent = reason.message ?? String(reason);
+        submit.disabled = false;
+        cancel.disabled = false;
+      }
+    });
+    container.querySelector("form")?.remove();
+    container.append(form);
+    return { form, finish: () => {
+      form.append(actions, error);
+      form.querySelector("input")?.focus();
+    } };
+  }
+
+  editRow(row, container) {
+    const entry_id = this.vehicle.value;
+    const details = row.details ?? row;
+    const data = { entry_id };
+    const title = row.pause_id ? this.t("Edit stop", "Halt bearbeiten") : this.t("Costs and receipts", "Kosten und Belege");
+    const { form, finish } = this.form(container, title, async (values) => {
+      const total = values.get("cost_total");
+      const currency = values.get("currency").trim().toUpperCase();
+      if (total !== "" && !/^[A-Z]{3}$/.test(currency)) {
+        throw new Error(this.t("Enter a three-letter currency.", "Währung mit drei Buchstaben eingeben."));
+      }
+      if (row.pause_id) {
+        await this._hass.callService("ford_triplog", "edit_pause", {
+          ...data, journey_id: row.journey_id, pause_id: row.pause_id,
+          title: values.get("title"), category: values.get("category"),
+          location: values.get("location"), note: values.get("note"),
+          cost_total: total === "" ? null : Number(total), currency: currency || null,
+        });
+      } else {
+        const file = values.get("receipt");
+        if (total !== String(row.cost_total ?? "") || currency !== (row.currency ?? "")) {
+          await this._hass.callWS({
+            type: "ford_triplog/logbook/edit_charge", ...data, charge_id: row.charge_id,
+            cost_total: total === "" ? null : Number(total), currency: currency || null,
+          });
+          row.cost_total = total === "" ? null : Number(total);
+          row.currency = currency;
+        }
+        if (file?.size) await this.attachReceipt(entry_id, row.charge_id, file);
+      }
+    });
+    if (row.pause_id) {
+      field(form, "title", this.t("Title", "Titel"), "text", details.title);
+      field(form, "category", this.t("Category", "Kategorie"), "text", details.category);
+      const location = field(form, "location", this.t("Location", "Ort"), "text", details.location);
+      location.maxLength = 200;
+      location.placeholder = row.detected_location ?? "";
+      field(form, "note", this.t("Note", "Notiz"), "text", details.note).maxLength = 2000;
+    } else {
+      field(form, "receipt", this.t("Attach receipt", "Beleg anhängen"), "file").accept = ".pdf,.jpg,.jpeg,.png,.webp";
+    }
+    field(form, "cost_total", this.t("Total cost", "Gesamtkosten"), "number", details.cost_total);
+    field(form, "currency", this.t("Currency", "Währung"), "text", details.currency).maxLength = 3;
+    finish();
+  }
+}
+
+if (!customElements.get(elementName)) customElements.define(elementName, FordTriplogLogbook);

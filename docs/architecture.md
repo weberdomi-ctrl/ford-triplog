@@ -200,6 +200,12 @@ Supported source types include:
 
 Route data is linked to the corresponding Trip ID and vehicle.
 
+With the `device_tracker` source, an optional secondary tracker can be
+configured. Points from both trackers are collected during a drive. At
+completion, the trackers are checked in priority order (primary first) and the
+first trace that moved and matches the vehicle's start and end positions within
+250 m is stored; otherwise vehicle GPS is used.
+
 Dense route traces can be kept in memory while active and are protected by
 periodic SQLite snapshots. Important lifecycle transitions force an immediate
 snapshot.

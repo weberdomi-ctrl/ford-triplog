@@ -1,0 +1,397 @@
+"""Home Assistant sidebar and archive access for Ford Triplog."""
+
+from asyncio import Lock
+from datetime import date
+from math import isfinite
+from pathlib import Path
+
+import voluptuous as vol
+from homeassistant.components import frontend, panel_custom, websocket_api
+from homeassistant.components.file_upload import process_uploaded_file
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
+
+from .const import BUILD, CONF_ODOMETER, CONF_SOC, CONF_TRACKER, DOMAIN
+from .journey import build_pause_id
+from .location_label import short_location
+from .route_history import async_build_route_feature_collection
+from .utils import format_address_short
+
+_PANEL_PATH = "ford-triplog-logbook"
+_SCRIPT_PATH = "/ford_triplog/logbook.js"
+_API_REGISTERED = "_logbook_api_registered"
+
+
+def _vehicles(hass):
+    return {
+        entry.entry_id: entry.title
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if "charge_manager" in hass.data.get(DOMAIN, {}).get(entry.entry_id, {})
+    }
+
+
+def _vehicle_picture_entity(hass, config):
+    """Return an entity whose entity_picture shows the vehicle, if any.
+
+    Prefers an image entity on the same device as the vehicle's source
+    entities (for example FordPass' vehicle image), then a source entity
+    that has its own entity_picture.
+    """
+    if not isinstance(config, dict):
+        return None
+    registry = er.async_get(hass)
+    sources = [config.get(key) for key in (CONF_TRACKER, CONF_ODOMETER, CONF_SOC)]
+    for entity_id in filter(None, sources):
+        entry = registry.async_get(entity_id)
+        if entry is None or entry.device_id is None:
+            continue
+        images = sorted(
+            (
+                item.entity_id
+                for item in er.async_entries_for_device(registry, entry.device_id)
+                if item.domain == "image" and item.disabled_by is None
+            ),
+            key=lambda image_id: "vehicle" not in image_id,
+        )
+        if images:
+            return images[0]
+    for entity_id in filter(None, sources):
+        state = hass.states.get(entity_id)
+        if state is not None and state.attributes.get("entity_picture"):
+            return entity_id
+    return None
+
+
+def _timestamp(value):
+    try:
+        parsed = dt_util.parse_datetime(value or "")
+    except (TypeError, ValueError):
+        return None
+    if parsed is not None and parsed.tzinfo is None:
+        return parsed.replace(tzinfo=dt_util.UTC)
+    return parsed
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): "ford_triplog/logbook",
+    vol.Optional("entry_id"): str,
+    vol.Optional("date"): str,
+})
+@websocket_api.async_response
+async def async_logbook(hass, connection, msg):
+    """Return selectable vehicles and one day's archived entries."""
+    vehicles = _vehicles(hass)
+    entry_id = msg.get("entry_id")
+    if entry_id is not None and entry_id not in vehicles:
+        connection.send_error(msg["id"], "not_found", "Vehicle is unavailable")
+        return
+    try:
+        selected_date = date.fromisoformat(msg.get("date", dt_util.now().date().isoformat()))
+    except ValueError:
+        connection.send_error(msg["id"], "invalid_format", "Invalid date")
+        return
+    entry_id = entry_id or next(iter(vehicles), None)
+    rows = []
+    journeys = []
+    # Compact trip addresses by trip_id, used as fallback labels for journeys.
+    trip_locations: dict[str, tuple[str | None, str | None]] = {}
+
+    def item_location(item, endpoint):
+        if item is None:
+            return None
+        start, end = trip_locations.get(item.item_id, (None, None))
+        fallback = start if endpoint == "start" else end
+        return short_location(getattr(item, f"{endpoint}_location", None), fallback)
+
+    if entry_id:
+        runtime = hass.data[DOMAIN][entry_id]
+
+        def add_row(kind, start_time, **details):
+            start = _timestamp(start_time)
+            if start and dt_util.as_local(start).date() == selected_date:
+                rows.append((start.timestamp(), {
+                    "type": kind, "start_time": start.isoformat(), **details,
+                }))
+
+        for trip in await runtime["history"].get_all_trips():
+            details = {
+                key: trip.get(key)
+                for key in (
+                    "trip_id", "end_time", "distance_km", "duration_seconds",
+                    "energy_used_kwh", "consumption_kwh_100km", "average_speed_kmh",
+                    "start_soc", "end_soc", "soc_used", "soc_recovered",
+                )
+            }
+            end = _timestamp(details["end_time"])
+            details["end_time"] = end.isoformat() if end else None
+            for endpoint in ("start", "end"):
+                address = trip.get(f"{endpoint}_address")
+                if isinstance(address, dict):
+                    address = address.get("display_name") or format_address_short(address)
+                details[f"{endpoint}_location"] = short_location(
+                    address if isinstance(address, str) else None
+                )
+            if details["trip_id"]:
+                trip_locations[details["trip_id"]] = (
+                    details["start_location"], details["end_location"],
+                )
+            add_row("trip", trip.get("start_time"), **details)
+
+        receipts_by_charge = {}
+        for receipt in await runtime["receipt_storage"].async_list():
+            if receipt.get("target_type") == "charge" and receipt.get("target_id") and receipt.get("receipt_id"):
+                receipts_by_charge.setdefault(receipt["target_id"], []).append({
+                    "id": receipt["receipt_id"],
+                    "name": receipt.get("original_filename") or receipt.get("filename") or receipt["receipt_id"],
+                })
+
+        for charge in await runtime["charge_manager"].async_get_charges():
+            add_row(
+                "charge", charge.start_time,
+                charge_id=charge.charge_id,
+                receipts=receipts_by_charge.get(charge.charge_id, []),
+                location=charge.manual_location,
+                detected_location=charge.charging_site_name,
+                note=charge.notes,
+                energy_kwh=charge.energy_billed_kwh
+                if charge.energy_billed_kwh is not None else charge.energy_added_kwh,
+                cost_total=charge.cost_total,
+                currency=charge.currency,
+            )
+
+        # A charge in progress is not in the history yet; show it live.
+        current = getattr(runtime.get("coordinator"), "current_charge", None)
+        if current is not None and current.start_time and not current.end_time and not any(
+            row.get("charge_id") == current.charge_id for _, row in rows
+        ):
+            add_row(
+                "charge", current.start_time,
+                live=True,
+                location=current.manual_location,
+                detected_location=current.charging_site_name,
+                start_soc=current.start_soc,
+                current_soc=current.last_live_charging_soc,
+                energy_kwh=current.charger_energy_output_kwh,
+                charging_type=current.charging_type,
+            )
+
+        for journey in await runtime["journey_storage"].get_all_journeys():
+            summary = None
+            if str(journey.date) == selected_date.isoformat():
+                summary = {
+                    key: getattr(journey, key)
+                    for key in (
+                        "trip_count", "charge_count", "distance_km",
+                        "total_duration_seconds", "driving_duration_seconds",
+                        "energy_used_kwh", "energy_charged_kwh",
+                    )
+                }
+                for endpoint, index in (("start", 0), ("end", -1)):
+                    timestamp = _timestamp(getattr(journey, f"{endpoint}_time"))
+                    summary[f"{endpoint}_time"] = timestamp.isoformat() if timestamp else None
+                    address = getattr(journey, f"{endpoint}_address")
+                    if isinstance(address, dict):
+                        address = address.get("display_name") or format_address_short(address)
+                    item = journey.items[index] if journey.items else None
+                    summary[f"{endpoint}_location"] = (
+                        item_location(item, endpoint) or short_location(address)
+                    )
+                summary["journey_id"] = journey.journey_id
+                summary["has_trips"] = bool(journey.trip_ids)
+                summary["stages"] = []
+                journeys.append(summary)
+            for index, current in enumerate(journey.items):
+                if summary is not None:
+                    timestamp = _timestamp(current.start_time)
+                    summary["stages"].append({
+                        "type": current.item_type,
+                        "time": timestamp.isoformat() if timestamp else None,
+                        "location": item_location(
+                            current, "start" if current.item_type == "charge" else "end"
+                        ),
+                    })
+                if index + 1 == len(journey.items):
+                    continue
+                following = journey.items[index + 1]
+                start = _timestamp(current.end_time)
+                end = _timestamp(following.start_time)
+                if not start or not end or end <= start:
+                    continue
+                duration = (end - start).total_seconds()
+                if duration <= 180 and "charge" in (current.item_type, following.item_type):
+                    continue
+                pause_id = build_pause_id(current.item_id, following.item_id)
+                override = journey.pause_overrides.get(pause_id, {})
+                location = (
+                    item_location(current, "end") or item_location(following, "start")
+                )
+                if summary is not None:
+                    summary["stages"].append({
+                        "type": "pause", "time": start.isoformat(),
+                        "location": override.get("location") or location,
+                        "title": override.get("title"), "duration_seconds": duration,
+                    })
+                add_row(
+                    "pause", current.end_time,
+                    journey_id=journey.journey_id,
+                    pause_id=pause_id,
+                    duration_seconds=duration,
+                    detected_location=location,
+                    details=override,
+                )
+
+    connection.send_result(msg["id"], {
+        "vehicles": vehicles,
+        "vehicle_picture_entity": _vehicle_picture_entity(
+            hass, hass.data[DOMAIN].get(entry_id, {}).get("config")
+        ) if entry_id else None,
+        "entry_id": entry_id,
+        "date": selected_date.isoformat(),
+        "journeys": journeys,
+        "rows": [row for _, row in sorted(rows, key=lambda item: item[0])],
+    })
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): "ford_triplog/logbook/route",
+    vol.Required("entry_id"): str,
+    vol.Exclusive("trip_id", "route_target"): vol.All(str, vol.Length(min=1)),
+    vol.Exclusive("journey_id", "route_target"): vol.All(str, vol.Length(min=1)),
+})
+@websocket_api.async_response
+async def async_logbook_route(hass, connection, msg):
+    """Return stored route segments for a trip or journey on this vehicle."""
+    entry_id = msg["entry_id"]
+    if entry_id not in _vehicles(hass):
+        connection.send_error(msg["id"], "not_found", "Vehicle is unavailable")
+        return
+    runtime = hass.data[DOMAIN][entry_id]
+    if "journey_id" in msg:
+        journey = await runtime["journey_storage"].load_journey_by_id(msg["journey_id"])
+        if journey is None:
+            connection.send_error(msg["id"], "not_found", "Journey is unavailable")
+            return
+        trip_ids = journey.trip_ids
+    elif "trip_id" in msg:
+        trip_ids = [msg["trip_id"]]
+    else:
+        connection.send_error(msg["id"], "invalid_format", "Select a trip or journey")
+        return
+    route = await async_build_route_feature_collection(runtime["route_storage"], trip_ids)
+    connection.send_result(msg["id"], route)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): "ford_triplog/logbook/attach_receipt",
+    vol.Required("entry_id"): str,
+    vol.Required("charge_id"): str,
+    vol.Required("file_id"): str,
+})
+@websocket_api.async_response
+async def async_attach_receipt(hass, connection, msg):
+    """Attach an uploaded receipt to an archived charging session."""
+    entry_id = msg["entry_id"]
+    charge_id = msg["charge_id"]
+    if entry_id not in _vehicles(hass):
+        connection.send_error(msg["id"], "not_found", "Vehicle is unavailable")
+        return
+    runtime = hass.data[DOMAIN][entry_id]
+    try:
+        with process_uploaded_file(hass, msg["file_id"]) as uploaded_path:
+            if await runtime["charge_manager"].async_get_charge(charge_id) is None:
+                connection.send_error(msg["id"], "not_found", "Charging session is unavailable")
+                return
+            await runtime["receipt_storage"].async_import(
+                uploaded_path, target_type="charge", target_id=charge_id,
+                original_name=uploaded_path.name,
+            )
+    except (HomeAssistantError, OSError, ValueError) as error:
+        connection.send_error(msg["id"], "receipt_import_failed", str(error))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): "ford_triplog/logbook/edit_charge",
+    vol.Required("entry_id"): str,
+    vol.Required("charge_id"): vol.All(str, vol.Length(min=1)),
+    vol.Required("cost_total"): vol.Any(None, vol.Coerce(float)),
+    vol.Optional("currency"): vol.Any(None, vol.Match(r"[A-Z]{3}$")),
+})
+@websocket_api.async_response
+async def async_edit_charge(hass, connection, msg):
+    """Edit an archived charge without dropping its receipt or energy data."""
+    entry_id = msg["entry_id"]
+    if entry_id not in _vehicles(hass):
+        connection.send_error(msg["id"], "not_found", "Vehicle is unavailable")
+        return
+    manager = hass.data[DOMAIN][entry_id]["charge_manager"]
+    charge = await manager.async_get_charge(msg["charge_id"])
+    if charge is None:
+        connection.send_error(msg["id"], "not_found", "Charging session is unavailable")
+        return
+
+    cost = msg["cost_total"]
+    currency = msg.get("currency")
+    if cost is not None and (not isfinite(cost) or cost < 0 or not currency):
+        connection.send_error(msg["id"], "invalid_format", "Check the total and currency")
+        return
+    charge.begin_manual_cost_edit()
+    # A manual total supersedes the component breakdown.
+    charge.energy_cost = charge.session_fee = charge.time_fee = None
+    charge.blocking_fee = charge.parking_fee = charge.other_cost = None
+    charge.cost_total = cost
+    charge.currency = currency if cost is not None else None
+    charge.cost_source = "manual" if cost is not None else "none"
+    charge.cost_verified = cost is not None
+    charge.finalize_costs()
+
+    result = await manager.async_update_charge(charge)
+    if not result.updated:
+        connection.send_error(msg["id"], "archive_failed", "Charging session could not be saved")
+        return
+    connection.send_result(msg["id"])
+
+
+async def async_register_logbook(hass: HomeAssistant) -> None:
+    """Register the shared sidebar once for all configured vehicles."""
+    domain_data = hass.data[DOMAIN]
+    if "_logbook_registration_lock" not in domain_data:
+        domain_data["_logbook_registration_lock"] = Lock()
+    async with domain_data["_logbook_registration_lock"]:
+        if not domain_data.get(_API_REGISTERED):
+            script = Path(__file__).parent / "frontend" / "logbook.js"
+            await hass.http.async_register_static_paths([
+                StaticPathConfig(_SCRIPT_PATH, str(script), cache_headers=False),
+            ])
+            websocket_api.async_register_command(hass, async_logbook)
+            websocket_api.async_register_command(hass, async_logbook_route)
+            websocket_api.async_register_command(hass, async_attach_receipt)
+            websocket_api.async_register_command(hass, async_edit_charge)
+            domain_data[_API_REGISTERED] = True
+        if not domain_data.get("_logbook_panel_registered"):
+            await panel_custom.async_register_panel(
+                hass,
+                webcomponent_name="ford-triplog-logbook",
+                frontend_url_path=_PANEL_PATH,
+                sidebar_title="Triplog",
+                sidebar_icon="mdi:book-open-page-variant",
+                module_url=f"{_SCRIPT_PATH}?v={BUILD}",
+                require_admin=True,
+                trust_external=True,
+            )
+            domain_data["_logbook_panel_registered"] = True
+
+
+def async_remove_logbook_if_unused(hass: HomeAssistant) -> None:
+    """Remove the sidebar when the final vehicle is unloaded."""
+    domain_data = hass.data[DOMAIN]
+    if not _vehicles(hass) and domain_data.pop("_logbook_panel_registered", False):
+        frontend.async_remove_panel(hass, _PANEL_PATH)

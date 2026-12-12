@@ -131,7 +131,8 @@
           "osrm_settings": "Wygładzanie trasy OSRM",
           "vehicle_sensors": "Czujniki pojazdu",
           "vehicle_settings": "Pojazd",
-          "home_tariff_settings": "Taryfy ładowania domowego"
+          "home_tariff_settings": "Taryfy ładowania domowego",
+          "parser_profiles": "Parser profiles"
         },
         "menu_option_descriptions": {
           "general_settings": "Edytuj opcje przejazdów, ładowania, pojazdu i taryf.",
@@ -141,7 +142,8 @@
           "osrm_settings": "Skonfiguruj opcjonalną lokalną usługę OSRM do wygładzania trasy i sprawdź połączenie.",
           "vehicle_sensors": "Zmień encje pojazdu używane przez Ford Triplog.",
           "vehicle_settings": "Wyświetl wykrytą tożsamość pojazdu i zmień jego nazwę.",
-          "home_tariff_settings": "Zarządzaj rocznymi okresami taryf ładowania w domu."
+          "home_tariff_settings": "Zarządzaj rocznymi okresami taryf ładowania w domu.",
+          "parser_profiles": "View, edit and delete custom receipt parser profiles."
         }
       },
       "import_charging_sites": {
@@ -686,6 +688,8 @@
         "title": "Źródło pozycji rejestratora trasy",
         "description": "Skonfiguruj encje dla wybranego źródła pozycji: {source_type}.",
         "data": {
+          "route_device_tracker_entity": "Primary GPS tracker",
+          "route_secondary_device_tracker_entity": "Secondary GPS tracker",
           "route_latitude_entity": "Sensor szerokości geograficznej",
           "route_longitude_entity": "Sensor długości geograficznej",
           "route_geocoded_entity": "Czujnik geokodowanej lokalizacji"
@@ -700,6 +704,7 @@
         "title": "Ustawienia ogólne",
         "description": "Skonfiguruj ogólne ustawienia Ford Triplog.",
         "data": {
+          "default_currency": "Waluta domyślna",
           "smart_trip": "Włącz Smart Trip",
           "smart_trip_timeout": "Limit czasu Smart Trip (sekundy)",
           "charging_site_country": "Kraj bazy lokalizacji ładowania",
@@ -1522,6 +1527,40 @@
           "interval_minutes": "Interwał (minuty)",
           "currency": "Waluta"
         }
+      },
+      "parser_profiles": {
+        "title": "Parser profiles",
+        "data": {
+          "profile_id": "Profile"
+        }
+      },
+      "parser_profiles_empty": {
+        "title": "Parser profiles",
+        "description": "There are no custom parser profiles.",
+        "menu_options": {
+          "settings": "Settings"
+        }
+      },
+      "parser_profile_actions": {
+        "title": "{profile}",
+        "menu_options": {
+          "parser_profile_edit": "View and edit",
+          "parser_profile_delete": "Delete",
+          "parser_profiles": "Parser profiles"
+        }
+      },
+      "parser_profile_edit": {
+        "title": "Edit parser profile",
+        "data": {
+          "profile_json": "Profile rules (JSON)"
+        }
+      },
+      "parser_profile_delete": {
+        "title": "Delete parser profile",
+        "description": "Delete {profile}?",
+        "data": {
+          "confirm": "Confirm deletion"
+        }
       }
     },
     "error": {
@@ -1571,6 +1610,7 @@
       "export_failed": "Nie udało się utworzyć eksportu CSV. Sprawdź dziennik Home Assistant, aby uzyskać więcej informacji.",
       "charge_delete_failed": "Nie udało się całkowicie usunąć sesji ładowania.",
       "charge_not_suspicious": "Ta sesja ładowania nie spełnia kryteriów bezpiecznego usunięcia.",
+      "duplicate_route_tracker": "Select two different GPS trackers.",
       "ford_triplog_entity_not_allowed": "Encje Ford Triplog nie mogą być używane jako źródło danych.",
       "route_rebuild_confirmation_required": "Działanie musi zostać potwierdzone.",
       "route_rebuild_failed": "Nie udało się zakończyć konserwacji tras. Sprawdź dziennik Home Assistant, aby uzyskać szczegóły.",
@@ -1614,7 +1654,9 @@
       "cost_invalid_frequency": "Nieprawidłowa częstotliwość płatności.",
       "cost_negative_amount": "Kwota nie może być ujemna.",
       "cost_invalid_amount": "Nieprawidłowa kwota. Wprowadź liczbę.",
-      "cost_invalid_duration": "Nieprawidłowy okres. Sprawdź liczbę miesięcy."
+      "cost_invalid_duration": "Nieprawidłowy okres. Sprawdź liczbę miesięcy.",
+      "invalid_parser_profile": "Invalid profile. Check its ID, matching rules and regular expressions.",
+      "parser_profile_write_failed": "The change could not be saved."
     },
     "abort": {
       "no_insurance_entries": "Brak wpisów ubezpieczenia.",

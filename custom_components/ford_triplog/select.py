@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -21,11 +23,13 @@ from .const import (
 from .vehicle_context import (
     VehicleRuntimeProxy,
     get_selected_vehicle_id,
+    restore_selected_vehicle_id,
     set_selected_vehicle_id,
     vehicle_option_map,
     is_shared_entities_owner,
 )
 
+_LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
@@ -68,7 +72,7 @@ async def async_setup_entry(
     )
 
 
-class FordTriplogVehicleContextSelect(SelectEntity):
+class FordTriplogVehicleContextSelect(SelectEntity, RestoreEntity):
     """Select the vehicle shown by the shared Ford Triplog dashboard entities."""
 
     _attr_has_entity_name = True
@@ -106,6 +110,18 @@ class FordTriplogVehicleContextSelect(SelectEntity):
         """Keep state synchronized with the options-flow vehicle context."""
 
         await super().async_added_to_hass()
+        # Restore the vehicle selected before the restart. The stable
+        # vehicle_id attribute is used, not the display label.
+        last_state = await self.async_get_last_state()
+        _LOGGER.debug(
+            "Vehicle selector restore: last state=%s vehicle_id=%s",
+            last_state.state if last_state else None,
+            last_state.attributes.get("vehicle_id") if last_state else None,
+        )
+        if last_state is not None:
+            restore_selected_vehicle_id(
+                self.hass, last_state.attributes.get("vehicle_id")
+            )
         self.async_on_remove(
             async_dispatcher_connect(
                 self.hass,

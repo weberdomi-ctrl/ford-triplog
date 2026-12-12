@@ -1,6 +1,6 @@
-# Dynamic charging tariffs — Ford Triplog 2.7.0
+# Dynamic charging tariffs
 
-**Status:** Stable in 2.7.0 (build 27039). This guide retains its original beta-era filename for existing links. Verify billing against your provider or meter; tariff precision depends on price-history and energy data.
+**Status:** Stable since 2.7.0; currency support extended in 2.8.0. This guide retains its original beta-era filename for existing links. Verify billing against your provider or meter; tariff precision depends on price-history and energy data.
 
 ## Overview
 
@@ -11,8 +11,8 @@ Tariff configuration can be scoped by **vehicle** and **Home Assistant charging 
 ## Preparation
 
 1. Create or identify a Home Assistant sensor reporting the current electricity price.
-2. Check the numeric values and units. Supported units are EUR/kWh, CHF/kWh, ct/kWh and Rp/kWh (with matching configured currency).
-3. Configure the appropriate vehicle and charging location/zone in the integration options.
+2. Check the numeric values and units. Supported units are `<CURRENCY>/kWh` for the configured currency (for example EUR/kWh, CHF/kWh, GBP/kWh), €/kWh and £/kWh, plus ct/kWh for EUR, Rp/kWh for CHF and p/kWh for GBP.
+3. Configure the appropriate vehicle and charging location/zone in the integration options. New tariffs use the **Default currency** from the general settings; choose another currency per tariff if needed.
 4. Confirm that charging-energy information is available for the vehicle.
 5. Test with a short charging session and compare the calculated cost with your own reference calculation.
 

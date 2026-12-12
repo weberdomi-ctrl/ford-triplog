@@ -81,6 +81,7 @@ class FordTriplogChargeManager:
         """Initialize storage and recalculate archived charging costs."""
 
         await self.storage.async_setup()
+        await self.cost_calculator.async_load_zone_tariff_cache()
         await self.async_recalculate_all_costs()
 
     async def async_get_charges(

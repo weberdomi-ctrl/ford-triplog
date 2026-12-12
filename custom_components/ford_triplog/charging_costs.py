@@ -13,7 +13,8 @@ from homeassistant.util import dt as dt_util
 
 from .charge import Charge
 from .const import CONF_JOURNEY_HOME_ZONE, CONF_VEHICLE_ID, STORAGE_DIR
-from .zone_tariff_storage import ZoneTariffStorage
+from .currency import is_currency_code
+from .zone_tariff_storage import ZoneTariffStorage, get_cached_vehicle_zone_tariffs
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -242,6 +243,56 @@ class FordTriplogChargingCostCalculator:
             <= zone_radius
         )
 
+    async def async_load_zone_tariff_cache(self) -> None:
+        """Load this vehicle's zone tariffs into memory (outside the event loop)."""
+        try:
+            vehicle_id = int(self._vehicle_id)
+        except (TypeError, ValueError):
+            return
+        if get_cached_vehicle_zone_tariffs(self.hass, vehicle_id) is not None:
+            return
+        try:
+            await ZoneTariffStorage(self.hass).async_refresh_vehicle_cache(vehicle_id)
+        except Exception:  # noqa: BLE001 - direct reads remain as fallback
+            _LOGGER.exception(
+                "Unable to load zone tariff cache for vehicle %s", vehicle_id
+            )
+
+    def _zone_config(
+        self, vehicle_id: int, zone_id: str
+    ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+        """Return (tariff row, periods) for one vehicle/zone.
+
+        Reads from the in-memory cache. Only if the cache was never loaded
+        does it fall back to a direct SQLite read, which may raise
+        sqlite3.Error like the previous implementation.
+        """
+        cached = get_cached_vehicle_zone_tariffs(self.hass, vehicle_id)
+        if cached is not None:
+            return (
+                cached["tariffs"].get(zone_id),
+                cached["periods"].get(zone_id, []),
+            )
+        _LOGGER.debug(
+            "Zone tariff cache not loaded for vehicle %s; reading SQLite directly",
+            vehicle_id,
+        )
+        with sqlite3.connect(self._zone_tariff_db_path, timeout=2) as db:
+            db.row_factory = sqlite3.Row
+            row = db.execute(
+                "SELECT * FROM charging_vehicle_zone_tariffs WHERE vehicle_id=? AND zone_id=?",
+                (vehicle_id, zone_id),
+            ).fetchone()
+            periods = [
+                dict(item)
+                for item in db.execute(
+                    "SELECT * FROM charging_vehicle_zone_periods "
+                    "WHERE vehicle_id=? AND zone_id=? ORDER BY valid_from",
+                    (vehicle_id, zone_id),
+                )
+            ]
+        return (dict(row) if row else None), periods
+
     def _zone_tariff_for_charge(self, charge: Charge):
         """Resolve a configured vehicle/zone tariff; never use legacy fallback."""
         latitude = charge.end_latitude if charge.end_latitude is not None else charge.start_latitude
@@ -268,23 +319,26 @@ class FordTriplogChargingCostCalculator:
         # The closest matching zone wins; never silently use a different zone's price.
         zone_id = min(matches)[1]
         try:
-            with sqlite3.connect(self._zone_tariff_db_path, timeout=2) as db:
-                db.row_factory = sqlite3.Row
-                row = db.execute("SELECT mode, price_per_kwh, currency FROM charging_vehicle_zone_tariffs WHERE vehicle_id=? AND zone_id=?", (vehicle_id, zone_id)).fetchone()
-                if row is None or row["mode"] == "dynamic":
-                    return None
-                if row["mode"] == "fixed":
-                    return (zone_id, float(row["price_per_kwh"]), row["currency"])
-                if row["mode"] != "seasonal":
-                    return None
-                start = self._parse_datetime(charge.start_time)
-                if start is None:
-                    return None
-                day = dt_util.as_local(start).date().isoformat()
-                period = db.execute("""SELECT price_per_kwh, currency FROM charging_vehicle_zone_periods
-                    WHERE vehicle_id=? AND zone_id=? AND valid_from<=? AND valid_to>=?
-                    ORDER BY valid_from DESC LIMIT 1""", (vehicle_id, zone_id, day, day)).fetchone()
-                return (zone_id, float(period["price_per_kwh"]), period["currency"]) if period else None
+            row, periods = self._zone_config(vehicle_id, zone_id)
+            if row is None or row["mode"] == "dynamic":
+                return None
+            if row["mode"] == "fixed":
+                return (zone_id, float(row["price_per_kwh"]), row["currency"])
+            if row["mode"] != "seasonal":
+                return None
+            start = self._parse_datetime(charge.start_time)
+            if start is None:
+                return None
+            day = dt_util.as_local(start).date().isoformat()
+            # Same rule as the former SQL: valid_from<=day<=valid_to, newest start wins.
+            matching = [
+                item for item in periods
+                if str(item["valid_from"]) <= day <= str(item["valid_to"])
+            ]
+            if not matching:
+                return None
+            period = max(matching, key=lambda item: str(item["valid_from"]))
+            return (zone_id, float(period["price_per_kwh"]), period["currency"])
         except (sqlite3.Error, ValueError, TypeError):
             _LOGGER.exception("Unable to resolve vehicle/zone charging tariff")
             return None
@@ -316,14 +370,14 @@ class FordTriplogChargingCostCalculator:
             return None
         zone_id = min(matches)[1]
         try:
-            with sqlite3.connect(self._zone_tariff_db_path, timeout=2) as db:
-                row = db.execute(
-                    "SELECT mode, energy_sensor, energy_meter_mode FROM charging_vehicle_zone_tariffs WHERE vehicle_id=? AND zone_id=?",
-                    (vehicle_id, zone_id),
-                ).fetchone()
+            config, _periods = self._zone_config(vehicle_id, zone_id)
         except sqlite3.Error:
             _LOGGER.exception("Failed to read dynamic energy meter configuration")
             return None
+        row = (
+            (config.get("mode"), config.get("energy_sensor"), config.get("energy_meter_mode"))
+            if config else None
+        )
         if row and row[0] == "dynamic" and isinstance(row[1], str) and row[1].startswith("sensor."):
             mode = row[2] if row[2] in ("auto", "session", "total") else "auto"
             return zone_id, row[1], mode
@@ -336,18 +390,22 @@ class FordTriplogChargingCostCalculator:
             return None
         try:
             vehicle_id = int(self._vehicle_id)
-            with sqlite3.connect(self._zone_tariff_db_path, timeout=2) as db:
-                row = db.execute(
-                    "SELECT mode, price_sensor, energy_sensor, currency "
-                    "FROM charging_vehicle_zone_tariffs WHERE vehicle_id=? AND zone_id=?",
-                    (vehicle_id, zone_id),
-                ).fetchone()
+            config, _periods = self._zone_config(vehicle_id, zone_id)
+            row = (
+                (
+                    config.get("mode"),
+                    config.get("price_sensor"),
+                    config.get("energy_sensor"),
+                    config.get("currency"),
+                )
+                if config else None
+            )
         except (sqlite3.Error, ValueError, TypeError):
             _LOGGER.exception("Failed to read dynamic charging price configuration")
             return None
         if (row is None or row[0] != "dynamic" or row[2] != charge.external_meter_entity_id
                 or not isinstance(row[1], str) or not row[1].startswith("sensor.")
-                or str(row[3]).upper() not in ("CHF", "EUR")):
+                or not is_currency_code(str(row[3]).upper())):
             return None
         return row[1], str(row[3]).upper()
 

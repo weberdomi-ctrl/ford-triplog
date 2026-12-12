@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 ReceiptTargetType = Literal["pause", "charge"]
+_PROFILE_MIGRATION = "receipt_parser_profiles_from_json"
 _ALLOWED_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".webp"}
 
 
@@ -75,8 +76,8 @@ class FordTriplogReceiptStorage:
 
             # One-time recovery from legacy user JSON profiles when SQLite
             # is still empty. Bundled profiles are never imported.
-            if not profiles and await self.hass.async_add_executor_job(
-                self._user_profile_directory.is_dir
+            if not profiles and not await self._metadata.database.is_migration_completed(
+                _PROFILE_MIGRATION
             ):
                 legacy_profiles = await self.hass.async_add_executor_job(
                     self._load_user_profiles_from_json
@@ -218,6 +219,7 @@ class FordTriplogReceiptStorage:
         result["completed_at"] = completed_at
 
         try:
+            await self._async_reload_parser_profiles()
             parse_result = self._parser.parse(
                 str(result.get("raw_text") or "")
             )
@@ -258,6 +260,38 @@ class FordTriplogReceiptStorage:
         return updated
 
 
+    async def async_list_user_parser_profiles(self) -> list[dict[str, Any]]:
+        """Read custom profiles from the active storage backend."""
+        if self._metadata.read_backend == "sqlite":
+            return await self._metadata.database.load_user_receipt_parser_profiles()
+        return await self.hass.async_add_executor_job(self._load_user_profiles_from_json)
+
+    async def async_delete_user_parser_profile(self, profile_id: str) -> None:
+        """Remove a custom profile without affecting imported receipts."""
+        if self._metadata.read_backend == "sqlite":
+            database = self._metadata.database
+            if not await database.mark_migration_completed(_PROFILE_MIGRATION):
+                raise OSError("Unable to mark parser profile migration complete")
+            await database.delete_user_receipt_parser_profile(profile_id)
+        else:
+            def _delete() -> None:
+                for path in self._user_profile_directory.glob("*.json"):
+                    try:
+                        profile = json.loads(path.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        continue
+                    if isinstance(profile, dict) and profile.get("profile_id") == profile_id:
+                        path.unlink(missing_ok=True)
+
+            await self.hass.async_add_executor_job(_delete)
+        await self._async_reload_parser_profiles()
+
+    async def _async_reload_parser_profiles(self) -> None:
+        """Refresh shared profiles before using this vehicle's parser."""
+        if self._metadata.read_backend == "sqlite":
+            self._parser.set_user_profiles(await self.async_list_user_parser_profiles())
+        await self.hass.async_add_executor_job(self._parser.load)
+
     async def async_create_user_parser_profile(
         self,
         profile: dict[str, Any],
@@ -283,14 +317,22 @@ class FordTriplogReceiptStorage:
                     "Unable to save user receipt parser profile to SQLite"
                 )
 
-            profiles = (
-                await self._metadata.database.load_user_receipt_parser_profiles()
-            )
-            self._parser.set_user_profiles(profiles)
-            await self.hass.async_add_executor_job(self._parser.load)
+            await self._async_reload_parser_profiles()
 
             # Preserve the existing method contract. In SQLite mode this path
             # is only a logical legacy location; no JSON file is written.
+            return destination
+
+        def _write_profile() -> Path:
+            for path in self._user_profile_directory.glob("*.json"):
+                try:
+                    existing = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if isinstance(existing, dict) and existing.get("profile_id") == profile_id:
+                    self._write_text_atomic(path, payload)
+                    return path
+            self._write_text_atomic(destination, payload)
             return destination
 
         payload = json.dumps(
@@ -299,13 +341,9 @@ class FordTriplogReceiptStorage:
             indent=2,
         ) + "\n"
 
-        await self.hass.async_add_executor_job(
-            self._write_text_atomic,
-            destination,
-            payload,
-        )
-        await self.hass.async_add_executor_job(self._parser.load)
-        return destination
+        saved_path = await self.hass.async_add_executor_job(_write_profile)
+        await self._async_reload_parser_profiles()
+        return saved_path
 
     async def async_reparse(
         self,
@@ -326,6 +364,7 @@ class FordTriplogReceiptStorage:
         if not raw_text.strip():
             raise ValueError("Receipt has no OCR text")
 
+        await self._async_reload_parser_profiles()
         parse_result = self._parser.parse(raw_text)
         parse_data = parse_result.as_dict()
 

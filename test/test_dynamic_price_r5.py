@@ -31,6 +31,27 @@ class PriceUnitR5Tests(unittest.TestCase):
         self.assertAlmostEqual(pricing.read_price_per_kwh(price(0.4071, "€/kWh"), "EUR"), 0.4071)
         self.assertAlmostEqual(pricing.read_price_per_kwh(price(0.4071, ""), "EUR"), 0.4071)
 
+    def test_other_currencies_use_matching_base_units(self):
+        for currency in ("GBP", "NOK", "PLN"):
+            with self.subTest(currency=currency):
+                self.assertEqual(
+                    pricing.read_price_per_kwh(price(0.347, f"{currency}/kWh"), currency),
+                    0.347,
+                )
+                self.assertIsNone(
+                    pricing.read_price_per_kwh(price(0.347, "EUR/kWh"), currency)
+                )
+
+    def test_uk_pence_sensor(self):
+        # Octopus Intelligent Go style rates (refs #113).
+        for unit in ("p/kWh", "P/KWH", "pence/kWh", "GBX/kWh", " p / kWh "):
+            with self.subTest(unit=unit):
+                self.assertAlmostEqual(pricing.read_price_per_kwh(price(34.7, unit), "GBP"), 0.347)
+                self.assertAlmostEqual(pricing.read_price_per_kwh(price(6.6, unit), "GBP"), 0.066)
+        for unit in ("GBP/kWh", "£/kWh"):
+            with self.subTest(unit=unit):
+                self.assertAlmostEqual(pricing.read_price_per_kwh(price(0.347, unit), "GBP"), 0.347)
+
     def test_euro_cent_tibber_sensor(self):
         for unit in ("ct/kWh", "CT/KWH", "cts/kWh", "cent/kWh", "€ct/kWh", "EURct/kWh", " ct / kWh "):
             with self.subTest(unit=unit):
@@ -46,6 +67,10 @@ class PriceUnitR5Tests(unittest.TestCase):
         for value, unit, currency in (
             (40.71, "ct/kWh", "CHF"),
             (40.71, "Rp/kWh", "EUR"),
+            (34.7, "p/kWh", "EUR"),
+            (34.7, "p/kWh", "NOK"),
+            (34.7, "ct/kWh", "GBP"),
+            (0.347, "£/kWh", "EUR"),
             (40.71, "USD/kWh", "EUR"),
             (40.71, "EUR/MWh", "EUR"),
             (-1, "ct/kWh", "EUR"),
@@ -113,9 +138,10 @@ class PriceUnitR5Tests(unittest.TestCase):
         self.assertIn('price_diagnostics["dynamic_price_interval_count"]', source)
         manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
         constants = (ROOT / "const.py").read_text(encoding="utf-8")
-        self.assertRegex(manifest["version"], r"^2\.7\.0(?:-beta\.\d+(?:-r\d+)?)?$")
+        self.assertRegex(manifest["version"], r"^2\.\d+\.\d+(?:-beta\.\d+(?:-r\d+)?)?$")
         self.assertIn(f'VERSION: Final = "{manifest["version"]}"', constants)
-        self.assertRegex(constants, r'BUILD: Final = "270\d+"')
+        version_prefix = manifest["version"].split("-", 1)[0].replace(".", "")
+        self.assertRegex(constants, rf'BUILD: Final = "{version_prefix}\d+"')
 
 
 if __name__ == "__main__":

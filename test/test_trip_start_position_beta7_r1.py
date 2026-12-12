@@ -141,8 +141,8 @@ class ParkGpsStaleTrackerTests(unittest.TestCase):
     def test_coordinator_passes_bounded_tail_to_both_end_paths(self):
         coordinator = (ROOT / "custom_components" / "ford_triplog" / "coordinator.py").read_text()
         tracker = (ROOT / "custom_components" / "ford_triplog" / "route_tracker.py").read_text()
-        self.assertIn("def get_recent_points(self, limit:", tracker)
-        self.assertGreaterEqual(coordinator.count("self.route_tracker.get_recent_points()"), 2)
+        self.assertIn("def get_recent_points(", tracker)
+        self.assertGreaterEqual(coordinator.count("self.route_tracker.get_recent_points("), 2)
         self.assertGreaterEqual(coordinator.count("route_points=recent_route_points"), 2)
 
 

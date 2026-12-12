@@ -198,7 +198,12 @@ A profile contains:
 
 When a receipt matches a profile, charging data is extracted automatically.
 
-Custom parser profiles can be created directly from Home Assistant.
+Custom parser profiles can be created directly from Home Assistant: open an uploaded charging receipt and select **Create parser profile**.
+
+To manage existing profiles, open **Settings → Parser profiles** and select a profile:
+
+- **View and edit** shows its rules as JSON and saves changes.
+- **Delete** removes the profile after confirmation.
 
 ---
 
