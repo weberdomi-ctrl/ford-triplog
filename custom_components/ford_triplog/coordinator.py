@@ -573,6 +573,7 @@ class FordTriplogCoordinator(DataUpdateCoordinator):
 
     async def async_setup(self):
         await self.storage.async_setup()
+        await self.charging_cost_calculator.async_load_zone_tariff_cache()
         await self.user_charging_site_storage.async_setup()
         await self.user_place_storage.async_setup()
         await self.pending_charging_site_storage.async_setup()
