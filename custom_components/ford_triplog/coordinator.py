@@ -56,6 +56,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
+from .energy_plausibility import plausible_vehicle_energy
 from .geo import FordTriplogGeo
 from .history import FordTriplogHistory
 from .storage import FordTriplogStorage
@@ -4050,19 +4051,31 @@ class FordTriplogCoordinator(DataUpdateCoordinator):
 
         # Primary *vehicle* energy. Billed/metered energy stays separate and is
         # already preferred by the cost calculator, which also allows charging
-        # losses to be derived from billed minus vehicle energy.
-        if energy_fordpass is not None and energy_fordpass > 0:
-            charge.energy_added_kwh = energy_fordpass
-            charge.energy_source = "ford_last_charge"
-        elif (
-            energy_charging_status is not None
-            and energy_charging_status > 0
+        # losses to be derived from billed minus vehicle energy. Vehicle values
+        # that clearly disagree with the SOC increase are not used (#113).
+        soc_delta = (
+            end_soc - start_soc
+            if start_soc is not None and end_soc is not None
+            else None
+        )
+        for source, value in (
+            ("ford_last_charge", energy_fordpass),
+            ("charging_status", energy_charging_status),
         ):
-            charge.energy_added_kwh = energy_charging_status
-            charge.energy_source = "charging_status"
-        else:
-            charge.energy_added_kwh = energy_calculated
-            charge.energy_source = "soc_calculated"
+            if value is None or value <= 0:
+                continue
+            if plausible_vehicle_energy(value, energy_calculated, soc_delta):
+                charge.energy_added_kwh = value
+                charge.energy_source = source
+                return
+            _LOGGER.warning(
+                "Ignoring implausible %s energy for charge %s: %.2f kWh "
+                "for SOC %s -> %s %% (SOC-based %.2f kWh)",
+                source, charge.charge_id, value, start_soc, end_soc,
+                energy_calculated,
+            )
+        charge.energy_added_kwh = energy_calculated
+        charge.energy_source = "soc_calculated"
 
     async def start_charge(self):
         """Start charging session."""

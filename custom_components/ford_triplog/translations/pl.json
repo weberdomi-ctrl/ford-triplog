@@ -1491,30 +1491,30 @@
         }
       },
       "zone_tariff_settings": {
-        "title": "Select charging zone",
+        "title": "Wybierz miejsce ładowania",
         "data": {
           "zone_id": "Home Assistant Zone"
         },
-        "description": "**Ladeorte und Tarife**\n\n{zone_overview}"
+        "description": "**Miejsca ładowania i taryfy**\n\n{zone_overview}"
       },
       "zone_tariff_edit": {
-        "title": "Charging zone tariff",
-        "description": "Charging zone: {zone_name}",
+        "title": "Taryfa miejsca ładowania",
+        "description": "Miejsce ładowania: {zone_name}",
         "data": {
-          "tariff_mode": "Tariftyp",
-          "price_per_kwh": "Fixpreis pro kWh",
-          "price_sensor": "HA-Preissensor (nur dynamisch)",
-          "interval_minutes": "Intervall (Minuten)",
-          "currency": "Währung"
+          "tariff_mode": "Typ taryfy",
+          "price_per_kwh": "Cena stała za kWh",
+          "price_sensor": "Czujnik ceny HA (tylko dynamiczna)",
+          "interval_minutes": "Interwał (minuty)",
+          "currency": "Waluta"
         },
         "error": {
-          "invalid_tariff": "Ungültige Tarifkonfiguration"
+          "invalid_tariff": "Nieprawidłowa konfiguracja taryfy"
         }
       },
       "zone_tariff_vehicle": {
-        "title": "Select vehicle",
+        "title": "Wybierz pojazd",
         "data": {
-          "vehicle_id": "Vehicle"
+          "vehicle_id": "Pojazd"
         }
       },
       "zone_tariff_values": {
@@ -1560,6 +1560,23 @@
         "description": "Delete {profile}?",
         "data": {
           "confirm": "Confirm deletion"
+        }
+      },
+      "zone_seasonal_menu": {
+        "title": "Sezonowe okresy taryfowe",
+        "data": {
+          "action": "Wybierz lub dodaj okres taryfowy"
+        },
+        "description": "{period_overview}"
+      },
+      "zone_seasonal_period": {
+        "title": "Edytuj okres taryfowy",
+        "data": {
+          "valid_from": "Obowiązuje od",
+          "valid_to": "Obowiązuje do",
+          "price_per_kwh": "Cena za kWh",
+          "currency": "Waluta",
+          "delete": "Usuń okres taryfowy"
         }
       }
     },
@@ -1975,7 +1992,37 @@
     "home_tariff_tariff": "Taryfa",
     "home_tariff_save": "Zapisz",
     "home_tariff_delete": "Usuń",
-    "home_tariff_back": "← Wstecz"
+    "home_tariff_back": "← Wstecz",
+    "zone_tariff_back_to_settings": "← Powrót do ustawień",
+    "zone_tariff_not_configured": "Nie skonfigurowano",
+    "zone_tariff_fixed_price": "Cena stała: {price} {currency}/kWh",
+    "zone_tariff_dynamic_summary": "Dynamiczna: {sensor} · {interval} min",
+    "zone_tariff_energy_summary": " · Energia: {sensor} ({mode})",
+    "zone_tariff_no_sensor": "brak czujnika",
+    "zone_tariff_seasonal_summary": "Sezonowa: okresy taryfowe: {count}",
+    "zone_tariff_current_price": " · obecnie {price} {currency}/kWh",
+    "zone_tariff_col_location": "Miejsce ładowania",
+    "zone_tariff_col_vehicle": "Pojazd",
+    "zone_tariff_col_tariff": "Taryfa",
+    "zone_tariff_col_from": "Od",
+    "zone_tariff_col_to": "Do",
+    "zone_tariff_stored_periods": "Zapisane okresy taryfowe",
+    "zone_tariff_no_seasonal_periods": "Brak zapisanych sezonowych okresów taryfowych.",
+    "zone_tariff_price_sensor_summary": "Czujnik ceny: {sensor} · {interval} min",
+    "zone_tariff_energy_sensor_summary": " · Czujnik energii: {sensor}",
+    "zone_tariff_meter_type_summary": " · Typ licznika: {mode}",
+    "zone_tariff_not_selected": "nie wybrano",
+    "zone_tariff_no_tariff": "Nie skonfigurowano jeszcze taryfy.",
+    "zone_tariff_vehicle_id": "ID pojazdu {vehicle_id}",
+    "zone_tariff_mode_fixed": "Cena stała",
+    "zone_tariff_mode_seasonal": "Taryfy sezonowe",
+    "zone_tariff_mode_dynamic": "Dynamiczna",
+    "zone_tariff_meter_auto": "Wykryj automatycznie",
+    "zone_tariff_meter_session": "Licznik sesji (od nowa przy każdym ładowaniu)",
+    "zone_tariff_meter_total": "Licznik całkowity (narastający)",
+    "zone_tariff_add_period": "Dodaj okres taryfowy",
+    "zone_tariff_back": "Wstecz",
+    "zone_tariff_no_periods": "Brak zapisanych okresów taryfowych."
   },
   "services": {
     "import_charging_sites": {

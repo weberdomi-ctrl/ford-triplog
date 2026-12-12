@@ -1487,41 +1487,41 @@
         "data": {
           "zone_id": "Home Assistant Zone"
         },
-        "description": "**Ladeorte und Tarife**\n\n{zone_overview}"
+        "description": "**Charging locations and tariffs**\n\n{zone_overview}"
       },
       "zone_tariff_edit": {
         "title": "Charging zone tariff",
         "description": "Charging zone: {zone_name}",
         "data": {
-          "tariff_mode": "Tariftyp"
+          "tariff_mode": "Tariff mode"
         }
       },
       "zone_tariff_values": {
-        "title": "Tarifeinstellungen",
+        "title": "Tariff settings",
         "data": {
-          "price_per_kwh": "Fixpreis pro kWh",
-          "price_sensor": "HA-Preissensor",
+          "price_per_kwh": "Fixed price per kWh",
+          "price_sensor": "HA price sensor",
           "energy_sensor": "HA energy meter sensor (optional)",
-          "energy_meter_mode": "Zählertyp des Energiesensors",
-          "interval_minutes": "Intervall (Minuten)",
-          "currency": "Währung"
+          "energy_meter_mode": "Energy meter counter type",
+          "interval_minutes": "Interval (minutes)",
+          "currency": "Currency"
         }
       },
       "zone_seasonal_menu": {
-        "title": "Saisonale Tarifperioden",
+        "title": "Seasonal tariff periods",
         "data": {
-          "action": "Tarifperiode auswählen oder hinzufügen"
+          "action": "Select or add a tariff period"
         },
         "description": "{period_overview}"
       },
       "zone_seasonal_period": {
-        "title": "Tarifperiode bearbeiten",
+        "title": "Edit tariff period",
         "data": {
-          "valid_from": "Gültig ab",
-          "valid_to": "Gültig bis",
-          "price_per_kwh": "Preis pro kWh",
-          "currency": "Währung",
-          "delete": "Tarifperiode löschen"
+          "valid_from": "Valid from",
+          "valid_to": "Valid until",
+          "price_per_kwh": "Price per kWh",
+          "currency": "Currency",
+          "delete": "Delete tariff period"
         }
       },
       "zone_tariff_vehicle": {
@@ -1995,7 +1995,37 @@
     "home_tariff_tariff": "Tariff",
     "home_tariff_save": "Save",
     "home_tariff_delete": "Delete",
-    "home_tariff_back": "← Back"
+    "home_tariff_back": "← Back",
+    "zone_tariff_back_to_settings": "← Back to settings",
+    "zone_tariff_not_configured": "Not configured",
+    "zone_tariff_fixed_price": "Fixed price: {price} {currency}/kWh",
+    "zone_tariff_dynamic_summary": "Dynamic: {sensor} · {interval} min",
+    "zone_tariff_energy_summary": " · Energy: {sensor} ({mode})",
+    "zone_tariff_no_sensor": "no sensor",
+    "zone_tariff_seasonal_summary": "Seasonal: {count} tariff period(s)",
+    "zone_tariff_current_price": " · current {price} {currency}/kWh",
+    "zone_tariff_col_location": "Charging location",
+    "zone_tariff_col_vehicle": "Vehicle",
+    "zone_tariff_col_tariff": "Tariff",
+    "zone_tariff_col_from": "From",
+    "zone_tariff_col_to": "To",
+    "zone_tariff_stored_periods": "Stored tariff periods",
+    "zone_tariff_no_seasonal_periods": "No seasonal tariff periods stored yet.",
+    "zone_tariff_price_sensor_summary": "Price sensor: {sensor} · {interval} min",
+    "zone_tariff_energy_sensor_summary": " · Energy sensor: {sensor}",
+    "zone_tariff_meter_type_summary": " · Meter type: {mode}",
+    "zone_tariff_not_selected": "not selected",
+    "zone_tariff_no_tariff": "No tariff configured yet.",
+    "zone_tariff_vehicle_id": "Vehicle ID {vehicle_id}",
+    "zone_tariff_mode_fixed": "Fixed price",
+    "zone_tariff_mode_seasonal": "Seasonal tariffs",
+    "zone_tariff_mode_dynamic": "Dynamic",
+    "zone_tariff_meter_auto": "Detect automatically",
+    "zone_tariff_meter_session": "Session counter (restarts with each charge)",
+    "zone_tariff_meter_total": "Total counter (continuous)",
+    "zone_tariff_add_period": "Add tariff period",
+    "zone_tariff_back": "Back",
+    "zone_tariff_no_periods": "No tariff periods stored yet."
   },
   "services": {
     "import_charging_sites": {

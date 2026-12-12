@@ -7238,6 +7238,54 @@ class FordTriplogOptionsFlow(OptionsFlow):
         """Open the zone-based tariff management (legacy tariffs remain stored)."""
         return await self.async_step_zone_tariff_settings()
 
+    async def _async_zone_tariff_text(self) -> dict[str, str]:
+        """Load the labels used by the charging-zone tariff screens (#130)."""
+
+        cached = getattr(self, "_zone_tariff_translations", None)
+        if cached is not None:
+            return cached
+        translations = await async_get_translations(
+            self.hass, self.hass.config.language, "common", {DOMAIN},
+        )
+        defaults = {
+            "back_to_settings": "← Back to settings",
+            "not_configured": "Not configured",
+            "fixed_price": "Fixed price: {price} {currency}/kWh",
+            "dynamic_summary": "Dynamic: {sensor} · {interval} min",
+            "energy_summary": " · Energy: {sensor} ({mode})",
+            "no_sensor": "no sensor",
+            "seasonal_summary": "Seasonal: {count} tariff period(s)",
+            "current_price": " · current {price} {currency}/kWh",
+            "col_location": "Charging location",
+            "col_vehicle": "Vehicle",
+            "col_tariff": "Tariff",
+            "col_from": "From",
+            "col_to": "To",
+            "stored_periods": "Stored tariff periods",
+            "no_seasonal_periods": "No seasonal tariff periods stored yet.",
+            "price_sensor_summary": "Price sensor: {sensor} · {interval} min",
+            "energy_sensor_summary": " · Energy sensor: {sensor}",
+            "meter_type_summary": " · Meter type: {mode}",
+            "not_selected": "not selected",
+            "no_tariff": "No tariff configured yet.",
+            "vehicle_id": "Vehicle ID {vehicle_id}",
+            "mode_fixed": "Fixed price",
+            "mode_seasonal": "Seasonal tariffs",
+            "mode_dynamic": "Dynamic",
+            "meter_auto": "Detect automatically",
+            "meter_session": "Session counter (restarts with each charge)",
+            "meter_total": "Total counter (continuous)",
+            "add_period": "Add tariff period",
+            "back": "Back",
+            "no_periods": "No tariff periods stored yet.",
+        }
+        text = {
+            key: translations.get(f"component.{DOMAIN}.common.zone_tariff_{key}", default)
+            for key, default in defaults.items()
+        }
+        self._zone_tariff_translations = text
+        return text
+
     async def async_step_zone_tariff_settings(self, user_input=None) -> ConfigFlowResult:
         """Configure independent tariff modes for Home Assistant charging zones.
 
@@ -7251,8 +7299,9 @@ class FordTriplogOptionsFlow(OptionsFlow):
         )
         if not zones:
             return self.async_abort(reason="no_zones")
+        text = await self._async_zone_tariff_text()
         options = [selector.SelectOptionDict(value=key, label=str(label)) for key, label in zones]
-        options.append(selector.SelectOptionDict(value="__back_to_settings__", label="← Zurück zu den Einstellungen"))
+        options.append(selector.SelectOptionDict(value="__back_to_settings__", label=text["back_to_settings"]))
         overview_rows = []
         vehicles = self._vehicle_context_options()
         for zone_id, zone_name in zones:
@@ -7260,24 +7309,37 @@ class FordTriplogOptionsFlow(OptionsFlow):
                 vehicle_id = int(vehicle["value"])
                 config = await store.async_load_vehicle(vehicle_id, zone_id)
                 if not config:
-                    details = "Nicht konfiguriert"
+                    details = text["not_configured"]
                 elif config["mode"] == "fixed":
-                    details = f"Fixpreis: {config['price_per_kwh']:.4f} {config['currency']}/kWh"
+                    details = text["fixed_price"].format(
+                        price=f"{config['price_per_kwh']:.4f}", currency=config["currency"],
+                    )
                 elif config["mode"] == "dynamic":
-                    details = f"Dynamisch: {config.get('price_sensor') or 'kein Sensor'} · {config['interval_minutes']} Min."
+                    details = text["dynamic_summary"].format(
+                        sensor=config.get("price_sensor") or text["no_sensor"],
+                        interval=config["interval_minutes"],
+                    )
                     if config.get("energy_sensor"):
-                        details += f" · Energie: {config['energy_sensor']} ({config.get('energy_meter_mode') or 'auto'})"
+                        details += text["energy_summary"].format(
+                            sensor=config["energy_sensor"],
+                            mode=text["meter_" + (config.get("energy_meter_mode") or "auto")],
+                        )
                 else:
                     periods = await store.async_load_vehicle_periods(vehicle_id, zone_id)
-                    details = f"Saisonal: {len(periods)} Tarifperiode(n)"
+                    details = text["seasonal_summary"].format(count=len(periods))
                     if periods:
                         from datetime import date
                         today = date.today().isoformat()
                         active = next((period for period in periods if period['valid_from'] <= today <= period['valid_to']), None)
                         if active:
-                            details += f" · aktuell {active['price_per_kwh']:.4f} {active['currency']}/kWh"
+                            details += text["current_price"].format(
+                                price=f"{active['price_per_kwh']:.4f}", currency=active["currency"],
+                            )
                 overview_rows.append(f"| {zone_name} | {vehicle['label']} | {details} |")
-        overview = "| Ladeort | Fahrzeug | Tarif |\n|---|---|---|\n" + "\n".join(overview_rows)
+        overview = (
+            f"| {text['col_location']} | {text['col_vehicle']} | {text['col_tariff']} |\n|---|---|---|\n"
+            + "\n".join(overview_rows)
+        )
         if user_input is not None:
             if user_input["zone_id"] == "__back_to_settings__":
                 return await self.async_step_settings()
@@ -7318,35 +7380,52 @@ class FordTriplogOptionsFlow(OptionsFlow):
                 await store.async_save_vehicle(vehicle_id=self._zone_tariff_vehicle_id, zone_id=zone_id, mode="seasonal", currency=current.get("currency") or await self._async_default_currency())
                 return await self.async_step_zone_seasonal_menu()
             return await self.async_step_zone_tariff_values()
+        text = await self._async_zone_tariff_text()
         periods = await store.async_load_vehicle_periods(self._zone_tariff_vehicle_id, zone_id) if current.get("mode") == "seasonal" else []
         if periods:
             rows = [
                 f"| {p['valid_from']} | {p['valid_to']} | {p['price_per_kwh']:.4f} {p['currency']}/kWh |"
                 for p in periods
             ]
-            tariff_details = "**Gespeicherte Tarifperioden**\n\n| Von | Bis | Tarif |\n|---|---|---|\n" + "\n".join(rows)
+            tariff_details = (
+                f"**{text['stored_periods']}**\n\n"
+                f"| {text['col_from']} | {text['col_to']} | {text['col_tariff']} |\n|---|---|---|\n"
+                + "\n".join(rows)
+            )
         elif current.get("mode") == "seasonal":
-            tariff_details = "Noch keine saisonalen Tarifperioden gespeichert."
+            tariff_details = text["no_seasonal_periods"]
         elif current.get("mode") == "fixed":
-            tariff_details = f"Fixpreis: {float(current.get('price_per_kwh') or 0):.4f} {current.get('currency', 'CHF')}/kWh"
+            tariff_details = text["fixed_price"].format(
+                price=f"{float(current.get('price_per_kwh') or 0):.4f}",
+                currency=current.get("currency") or await self._async_default_currency(),
+            )
         elif current.get("mode") == "dynamic":
-            tariff_details = f"Preissensor: {current.get('price_sensor') or 'nicht gewählt'} · {current.get('interval_minutes', 15)} Min."
-            tariff_details += f" · Energiesensor: {current.get('energy_sensor') or 'nicht gewählt'}"
-            if current.get('energy_sensor'):
-                tariff_details += f" · Zählertyp: {current.get('energy_meter_mode') or 'auto'}"
+            tariff_details = text["price_sensor_summary"].format(
+                sensor=current.get("price_sensor") or text["not_selected"],
+                interval=current.get("interval_minutes", 15),
+            )
+            tariff_details += text["energy_sensor_summary"].format(
+                sensor=current.get("energy_sensor") or text["not_selected"],
+            )
+            if current.get("energy_sensor"):
+                tariff_details += text["meter_type_summary"].format(
+                    mode=text["meter_" + (current.get("energy_meter_mode") or "auto")],
+                )
         else:
-            tariff_details = "Noch kein Tarif konfiguriert."
+            tariff_details = text["no_tariff"]
+        zone_label = str(self.hass.states.get(zone_id).attributes.get("friendly_name", zone_id))
+        vehicle_label = text["vehicle_id"].format(vehicle_id=self._zone_tariff_vehicle_id)
         return self.async_show_form(
             step_id="zone_tariff_edit",
             description_placeholders={
-                "zone_name": str(self.hass.states.get(zone_id).attributes.get("friendly_name", zone_id)) + f" · Fahrzeug-ID {self._zone_tariff_vehicle_id}\n\n" + tariff_details,
+                "zone_name": f"{zone_label} · {vehicle_label}\n\n{tariff_details}",
             },
             data_schema=vol.Schema({
                 vol.Required("tariff_mode", default=current.get("mode", "fixed")):
                     selector.SelectSelector(selector.SelectSelectorConfig(options=[
-                        selector.SelectOptionDict(value="fixed", label="Fixpreis"),
-                        selector.SelectOptionDict(value="seasonal", label="Saisonale Tarife"),
-                        selector.SelectOptionDict(value="dynamic", label="Dynamisch"),
+                        selector.SelectOptionDict(value="fixed", label=text["mode_fixed"]),
+                        selector.SelectOptionDict(value="seasonal", label=text["mode_seasonal"]),
+                        selector.SelectOptionDict(value="dynamic", label=text["mode_dynamic"]),
                     ]))
             }),
         )
@@ -7375,6 +7454,7 @@ class FordTriplogOptionsFlow(OptionsFlow):
             else:
                 return await self.async_step_zone_tariff_settings()
         values = user_input or current
+        text = await self._async_zone_tariff_text()
         schema = {}
         if mode == "fixed":
             schema[vol.Required("price_per_kwh", default=float(values.get("price_per_kwh") or 0))] = vol.All(vol.Coerce(float), vol.Range(min=0))
@@ -7390,9 +7470,9 @@ class FordTriplogOptionsFlow(OptionsFlow):
             )
             schema[vol.Required("energy_meter_mode", default=values.get("energy_meter_mode") or "auto")] = (
                 selector.SelectSelector(selector.SelectSelectorConfig(options=[
-                    selector.SelectOptionDict(value="auto", label="Automatisch erkennen"),
-                    selector.SelectOptionDict(value="session", label="Sitzungszähler (beginnt pro Ladung neu)"),
-                    selector.SelectOptionDict(value="total", label="Gesamtzähler (fortlaufend)"),
+                    selector.SelectOptionDict(value="auto", label=text["meter_auto"]),
+                    selector.SelectOptionDict(value="session", label=text["meter_session"]),
+                    selector.SelectOptionDict(value="total", label=text["meter_total"]),
                 ]))
             )
             schema[vol.Required("interval_minutes", default=str(values.get("interval_minutes", 15)))] = selector.SelectSelector(selector.SelectSelectorConfig(options=["5", "15", "30", "60"]))
@@ -7414,18 +7494,19 @@ class FordTriplogOptionsFlow(OptionsFlow):
                 return await self.async_step_zone_tariff_settings()
             self._zone_period_id = int(action)
             return await self.async_step_zone_seasonal_period()
+        text = await self._async_zone_tariff_text()
         options = [
-            selector.SelectOptionDict(value="add", label="Neue Tarifperiode hinzufügen"),
+            selector.SelectOptionDict(value="add", label=text["add_period"]),
             *[selector.SelectOptionDict(value=str(p["period_id"]), label=f'{p["valid_from"]} – {p["valid_to"]}: {p["price_per_kwh"]:.4f} {p["currency"]}/kWh') for p in periods],
-            selector.SelectOptionDict(value="back", label="Zurück"),
+            selector.SelectOptionDict(value="back", label=text["back"]),
         ]
         overview = (
-            "| Von | Bis | Tarif |\n|---|---|---|\n"
+            f"| {text['col_from']} | {text['col_to']} | {text['col_tariff']} |\n|---|---|---|\n"
             + "\n".join(
                 f"| {p['valid_from']} | {p['valid_to']} | {p['price_per_kwh']:.4f} {p['currency']}/kWh |"
                 for p in periods
             )
-            if periods else "Noch keine Tarifperioden gespeichert."
+            if periods else text["no_periods"]
         )
         return self.async_show_form(
             step_id="zone_seasonal_menu",
