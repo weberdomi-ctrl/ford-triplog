@@ -1,0 +1,28 @@
+name: Publish Ford Triplog 2.8.0 stable release
+on:
+  push:
+    branches: [publish/2.8.0]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c40c39597e55a1c84fc54b3d0b868ba22f11ea93
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Check release metadata and run tests
+        run: |
+          python -c 'import json; assert json.load(open("custom_components/ford_triplog/manifest.json"))["version"] == "2.8.0"'
+          grep -Fx 'VERSION: Final = "2.8.0"' custom_components/ford_triplog/const.py
+          grep -Fx 'BUILD: Final = "28011"' custom_components/ford_triplog/const.py
+          python -m pip install --quiet pytest
+          python -m pytest test -q
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create '2.8.0_Stable' --repo "$GITHUB_REPOSITORY" --target 'c40c39597e55a1c84fc54b3d0b868ba22f11ea93' --title 'Ford Triplog 2.8.0 – Stable Release' --latest --notes-file RELEASE_2.8.0.md
