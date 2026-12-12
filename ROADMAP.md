@@ -537,20 +537,47 @@ See [release notes](RELEASE_2.8.0.md).
 - Zone tariffs cached in memory; no SQLite access in the event loop for charging costs
 - Single CI workflow running all tests and lint checks
 
-## Next
+---
+
+# Version 2.9 – Planned
+
+## Route Quality
 
 - Filter implausible first phone GPS points before OSRM matching (Issue #101)
+
+## Triplog Panel – Receipt Capture
+
+- Phase 2 of Issue #110: add an expense from a photo or PDF directly in the panel, reusing the existing PDF/OCR parsing, with a review step before saving
+
+## Costs
+
 - Optional EV-versus-combustion cost comparison (Issue #75)
-- Split the options flow into smaller modules to simplify maintenance
+
+## Groundwork – Separating Core and Vehicle Adapters
+
+Preparation for 3.x. Behaviour and stored data stay unchanged for existing installations.
+
+- Define a vehicle-adapter interface for what the core needs from a vehicle source: ignition, odometer, SOC, position, charging state and optional capabilities
+- Move Ford-specific logic behind a Ford adapter: FordPass/Ford Connect discovery, Ford GPS timestamps, Ford Last Charge reconciliation and physical plug-state detection (today spread across the coordinator, charging, journey and identity modules)
+- Keep a generic adapter for entity-based sources, as already used for the JAC E30X
+- Capability flags instead of source-name checks, so the core asks "does this vehicle report a last-charge session?" rather than "is this FordPass?"
+- Split the options flow and the sensor platform into smaller modules
+- Regression tests for the core with a Ford and a generic adapter
 
 ---
 
-# Version 3.x – Manufacturer-neutral Research
+# Version 3.x – Triplog: Manufacturer-neutral
 
-Longer-term research may separate the Triplog core from individual
-vehicle integrations.
+Version 3.x renames **Ford Triplog** to **Triplog** so vehicles from other
+manufacturers can be integrated on top of the adapter groundwork from 2.9.
 
-Potential direction:
+## Rename
+
+- Stage 1: display name, panel, documentation and GitHub repository become "Triplog"; the internal domain `ford_triplog`, entity IDs, services and the storage path stay unchanged
+- Stage 2, only with a full migration: a new `triplog` domain that takes over existing configuration entries, the SQLite database, receipts, documents and entity IDs
+- Check the Marketplace/HACS listing and repository redirect before renaming
+
+## Further direction
 
 - Manufacturer-neutral Triplog core
 - Vehicle-specific read-only adapters
@@ -589,4 +616,5 @@ Additional future development areas include:
 | 2.6 | Released | Vehicle costs/TCO, documents/warranty, route-map metadata and configuration recovery |
 | 2.7 | Released | Dynamic tariffs incl. ct/kWh / Rp/kWh, external charging meters, route export, protected parking GPS, OSRM safeguards and charging reliability |
 | 2.8 | Stable | Triplog sidebar panel, second Route Tracker phone, European tariff currencies, parser profile management, persistent vehicle selection |
-| 3.x | Research | Manufacturer-neutral Triplog core and vehicle adapters |
+| 2.9 | Planned | Phone GPS start filtering, receipt capture in the panel, EV-vs-ICE comparison, groundwork for core/adapter separation |
+| 3.x | Planned | Rename to Triplog, manufacturer-neutral core with vehicle adapters |
