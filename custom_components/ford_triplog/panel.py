@@ -15,6 +15,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import BUILD, DOMAIN
 from .journey import build_pause_id
+from .location_label import short_location
 from .route_history import async_build_route_feature_collection
 from .utils import format_address_short
 
@@ -63,6 +64,16 @@ async def async_logbook(hass, connection, msg):
     entry_id = entry_id or next(iter(vehicles), None)
     rows = []
     journeys = []
+    # Compact trip addresses by trip_id, used as fallback labels for journeys.
+    trip_locations: dict[str, tuple[str | None, str | None]] = {}
+
+    def item_location(item, endpoint):
+        if item is None:
+            return None
+        start, end = trip_locations.get(item.item_id, (None, None))
+        fallback = start if endpoint == "start" else end
+        return short_location(getattr(item, f"{endpoint}_location", None), fallback)
+
     if entry_id:
         runtime = hass.data[DOMAIN][entry_id]
 
@@ -88,7 +99,13 @@ async def async_logbook(hass, connection, msg):
                 address = trip.get(f"{endpoint}_address")
                 if isinstance(address, dict):
                     address = address.get("display_name") or format_address_short(address)
-                details[f"{endpoint}_location"] = address if isinstance(address, str) else None
+                details[f"{endpoint}_location"] = short_location(
+                    address if isinstance(address, str) else None
+                )
+            if details["trip_id"]:
+                trip_locations[details["trip_id"]] = (
+                    details["start_location"], details["end_location"],
+                )
             add_row("trip", trip.get("start_time"), **details)
 
         receipts_by_charge = {}
@@ -131,8 +148,9 @@ async def async_logbook(hass, connection, msg):
                     if isinstance(address, dict):
                         address = address.get("display_name") or format_address_short(address)
                     item = journey.items[index] if journey.items else None
-                    location = getattr(item, f"{endpoint}_location", None)
-                    summary[f"{endpoint}_location"] = location or address
+                    summary[f"{endpoint}_location"] = (
+                        item_location(item, endpoint) or short_location(address)
+                    )
                 summary["journey_id"] = journey.journey_id
                 summary["has_trips"] = bool(journey.trip_ids)
                 summary["stages"] = []
@@ -143,7 +161,9 @@ async def async_logbook(hass, connection, msg):
                     summary["stages"].append({
                         "type": current.item_type,
                         "time": timestamp.isoformat() if timestamp else None,
-                        "location": current.start_location if current.item_type == "charge" else current.end_location,
+                        "location": item_location(
+                            current, "start" if current.item_type == "charge" else "end"
+                        ),
                     })
                 if index + 1 == len(journey.items):
                     continue
@@ -157,7 +177,9 @@ async def async_logbook(hass, connection, msg):
                     continue
                 pause_id = build_pause_id(current.item_id, following.item_id)
                 override = journey.pause_overrides.get(pause_id, {})
-                location = current.end_location or following.start_location
+                location = (
+                    item_location(current, "end") or item_location(following, "start")
+                )
                 if summary is not None:
                     summary["stages"].append({
                         "type": "pause", "time": start.isoformat(),

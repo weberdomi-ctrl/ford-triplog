@@ -263,7 +263,7 @@ class FordTriplogLogbook extends HTMLElement {
     const labels = {
       start: this.t("Start", "Start"),
       trip: this.t("Drive", "Fahrt"),
-      pause: this.t("Stop", "Zwischenhalt"),
+      pause: this.t("Stop", "Halt"),
       charge: this.t("Charge", "Laden"),
       end: this.t("Destination", "Ziel"),
     };
@@ -293,7 +293,7 @@ class FordTriplogLogbook extends HTMLElement {
     const labels = {
       trip: this.t("Drive", "Fahrt"),
       charge: this.t("Charge", "Ladung"),
-      pause: this.t("Stop", "Pause"),
+      pause: this.t("Stop", "Halt"),
     };
     const time = row.end_time && row.type === "trip"
       ? `${this.clock(row.start_time)}–${this.clock(row.end_time)}`
@@ -346,8 +346,7 @@ class FordTriplogLogbook extends HTMLElement {
     const fields = element("dl");
     const measure = (value, unit) => value == null ? null
       : `${new Intl.NumberFormat(this.lang, { maximumFractionDigits: 2 }).format(value)} ${unit}`;
-    const seconds = row.duration_seconds == null ? null : Math.round(row.duration_seconds);
-    const duration = seconds == null ? null : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+    const duration = row.duration_seconds == null ? null : this.duration(row.duration_seconds);
     const soc = [row.start_soc, row.end_soc].every((value) => value != null)
       ? `${row.start_soc} → ${row.end_soc} %`
       : measure(row.start_soc ?? row.end_soc, "%");
