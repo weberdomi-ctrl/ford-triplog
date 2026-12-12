@@ -1160,11 +1160,17 @@
       },
       "insurance_edit": {
         "title": "Edit insurance",
-        "description": "Select an insurance period."
+        "description": "Select an insurance period.",
+        "data": {
+          "insurance_id": "Insurance"
+        }
       },
       "insurance_delete": {
         "title": "Delete insurance",
-        "description": "Select and delete an insurance period."
+        "description": "Select and delete an insurance period.",
+        "data": {
+          "insurance_id": "Insurance"
+        }
       },
       "insurance_form": {
         "title": "Insurance",
@@ -1208,11 +1214,17 @@
       },
       "tax_edit": {
         "title": "Edit road tax",
-        "description": "Select a tax period."
+        "description": "Select a tax period.",
+        "data": {
+          "tax_id": "Tax period"
+        }
       },
       "tax_delete": {
         "title": "Delete road tax",
-        "description": "Select and delete a tax period."
+        "description": "Select and delete a tax period.",
+        "data": {
+          "tax_id": "Tax period"
+        }
       },
       "tax_form": {
         "title": "Road tax",
@@ -1578,6 +1590,24 @@
           "identifier": "Available route / Journey / day",
           "format": "Format",
           "geometry": "GPS / OSRM"
+        }
+      },
+      "home_tariff_add": {
+        "title": "Add tariff period",
+        "description": "Define a new tariff period. Enter From/To as day.month, for example 01.04 and 30.09. Periods within the same year must not overlap.",
+        "data": {
+          "home_tariff_year": "Year",
+          "home_tariff_valid_from": "From",
+          "home_tariff_valid_to": "To",
+          "home_tariff_price_per_kwh": "Tariff per kWh",
+          "home_tariff_action": "Action"
+        },
+        "data_description": {
+          "home_tariff_year": "Calendar year this tariff period applies to.",
+          "home_tariff_valid_from": "First valid day in the format DD.MM, for example 01.04.",
+          "home_tariff_valid_to": "Last valid day in the format DD.MM, for example 30.09.",
+          "home_tariff_price_per_kwh": "Energy price per kWh for this period.",
+          "home_tariff_action": "Save, delete, or go back without changes."
         }
       }
     },

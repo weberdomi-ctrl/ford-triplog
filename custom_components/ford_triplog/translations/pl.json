@@ -740,12 +740,14 @@
         "data": {
           "osrm_enabled": "Włącz OSRM",
           "osrm_url": "Adres URL usługi OSRM",
-          "osrm_match_radius": "Promień dopasowania"
+          "osrm_match_radius": "Promień dopasowania",
+          "osrm_min_trip_distance_km": "Minimalny dystans przejazdu dla OSRM"
         },
         "data_description": {
           "osrm_enabled": "Włącza opcjonalne lokalne wygładzanie trasy za pomocą OSRM.",
           "osrm_url": "Na przykład http://192.168.1.20:5005",
-          "osrm_match_radius": "Promień wyszukiwania dla każdego punktu GPS. Zalecane i domyślne: 15 m."
+          "osrm_match_radius": "Promień wyszukiwania dla każdego punktu GPS. Zalecane i domyślne: 15 m.",
+          "osrm_min_trip_distance_km": "Przejazdy krótsze niż ten dystans pomijają dopasowanie OSRM i zachowują oryginalny ślad GPS. Domyślnie: 3 km; 0 km wyłącza ten limit."
         }
       },
       "osrm_connection_result": {
@@ -1130,12 +1132,18 @@
         "description": "Enter annual road tax for a validity period."
       },
       "tax_edit": {
-        "title": "Edit road tax",
-        "description": "Select a tax period."
+        "title": "Edytuj podatek drogowy",
+        "description": "Wybierz okres podatkowy.",
+        "data": {
+          "tax_id": "Okres podatkowy"
+        }
       },
       "tax_delete": {
-        "title": "Delete road tax",
-        "description": "Select and delete a tax period."
+        "title": "Usuń podatek drogowy",
+        "description": "Wybierz i usuń okres podatkowy.",
+        "data": {
+          "tax_id": "Okres podatkowy"
+        }
       },
       "tax_form": {
         "title": "Podatek drogowy",
@@ -1375,7 +1383,8 @@
           "init": "Wstecz",
           "costs_management": "Powrót do kosztów",
           "expense_receipt_view": "Wyświetl rachunki",
-          "expense_receipt_delete": "Usuń rachunek"
+          "expense_receipt_delete": "Usuń rachunek",
+          "expense_receipt_scan": "Odczytaj paragon (PDF/OCR)"
         }
       },
       "toll_management": {
@@ -1388,7 +1397,8 @@
           "init": "Wstecz",
           "costs_management": "Powrót do kosztów",
           "expense_receipt_view": "Wyświetl rachunki",
-          "expense_receipt_delete": "Usuń rachunek"
+          "expense_receipt_delete": "Usuń rachunek",
+          "expense_receipt_scan": "Odczytaj paragon (PDF/OCR)"
         }
       },
       "other_cost_management": {
@@ -1401,7 +1411,8 @@
           "init": "Wstecz",
           "costs_management": "Powrót do kosztów",
           "expense_receipt_view": "Wyświetl rachunki",
-          "expense_receipt_delete": "Usuń rachunek"
+          "expense_receipt_delete": "Usuń rachunek",
+          "expense_receipt_scan": "Odczytaj paragon (PDF/OCR)"
         }
       },
       "expense_add": {
@@ -1436,8 +1447,10 @@
           "valid_to": "Ważne do (opcjonalnie)",
           "notes": "Uwagi",
           "receipt_file": "Faktura / dokument",
-          "expense_year": "Rok (jeśli data jest nieznana)"
-        }
+          "expense_year": "Rok (jeśli data jest nieznana)",
+          "confirm_receipt_vehicle": "Przypisz do tego pojazdu mimo niezgodnej rejestracji"
+        },
+        "description": "Sprawdź rozpoznane dane przed zapisaniem. {vehicle_check}"
       },
       "costs_management": {
         "title": "Koszty",
@@ -1501,14 +1514,7 @@
         "title": "Taryfa miejsca ładowania",
         "description": "Miejsce ładowania: {zone_name}",
         "data": {
-          "tariff_mode": "Typ taryfy",
-          "price_per_kwh": "Cena stała za kWh",
-          "price_sensor": "Czujnik ceny HA (tylko dynamiczna)",
-          "interval_minutes": "Interwał (minuty)",
-          "currency": "Waluta"
-        },
-        "error": {
-          "invalid_tariff": "Nieprawidłowa konfiguracja taryfy"
+          "tariff_mode": "Typ taryfy"
         }
       },
       "zone_tariff_vehicle": {
@@ -1578,6 +1584,31 @@
           "currency": "Waluta",
           "delete": "Usuń okres taryfowy"
         }
+      },
+      "home_tariff_add": {
+        "title": "Dodaj okres taryfowy",
+        "description": "Zdefiniuj nowy okres taryfowy. Od/Do podaj jako dzień.miesiąc, np. 01.04 i 30.09. Okresy w tym samym roku nie mogą się nakładać.",
+        "data": {
+          "home_tariff_year": "Rok",
+          "home_tariff_valid_from": "Od",
+          "home_tariff_valid_to": "Do",
+          "home_tariff_price_per_kwh": "Taryfa za kWh",
+          "home_tariff_action": "Akcja"
+        },
+        "data_description": {
+          "home_tariff_year": "Rok kalendarzowy, w którym obowiązuje ten okres taryfowy.",
+          "home_tariff_valid_from": "Pierwszy dzień obowiązywania w formacie DD.MM, np. 01.04.",
+          "home_tariff_valid_to": "Ostatni dzień obowiązywania w formacie DD.MM, np. 30.09.",
+          "home_tariff_price_per_kwh": "Cena energii za kWh w tym okresie.",
+          "home_tariff_action": "Zapisz, usuń lub wróć bez zmian."
+        }
+      },
+      "expense_receipt_scan": {
+        "data": {
+          "receipt_file": "Faktura / paragon (PDF lub obraz)"
+        },
+        "description": "Cyfrowe pliki PDF są odczytywane bezpośrednio. Zeskanowane pliki PDF i obrazy korzystają ze skonfigurowanej usługi OCR. Odczytane wartości są tylko propozycjami i trzeba je sprawdzić w następnym kroku.",
+        "title": "Odczytaj paragon wydatku"
       }
     },
     "error": {
@@ -1673,7 +1704,9 @@
       "cost_invalid_amount": "Nieprawidłowa kwota. Wprowadź liczbę.",
       "cost_invalid_duration": "Nieprawidłowy okres. Sprawdź liczbę miesięcy.",
       "invalid_parser_profile": "Invalid profile. Check its ID, matching rules and regular expressions.",
-      "parser_profile_write_failed": "The change could not be saved."
+      "parser_profile_write_failed": "The change could not be saved.",
+      "expense_vehicle_mismatch_unconfirmed": "Rejestracja na paragonie nie pasuje do wybranego pojazdu. Sprawdź przypisanie i potwierdź je wyraźnie.",
+      "invalid_tariff": "Nieprawidłowy lub nakładający się okres taryfowy"
     },
     "abort": {
       "no_insurance_entries": "Brak wpisów ubezpieczenia.",
