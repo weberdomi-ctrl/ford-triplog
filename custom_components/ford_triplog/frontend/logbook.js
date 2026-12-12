@@ -631,11 +631,22 @@ class FordTriplogLogbook extends HTMLElement {
       for (const feature of route.features) {
         for (const coordinate of feature.geometry.coordinates) bounds.extend(coordinate);
       }
+      const fitOptions = { padding: 28, maxZoom: 17, animate: false };
       const map = new library.Map({
         container, style: this.basemapStyle(), bounds,
-        fitBoundsOptions: { padding: 28, maxZoom: 17 },
+        fitBoundsOptions: fitOptions,
         maxZoom: 19, scrollZoom: false,
       });
+      // Re-fit the route when the map's size settles (sticky column,
+      // panel layout), until the user pans or zooms themselves.
+      let userMoved = false;
+      const markMoved = (event) => { if (event.originalEvent) userMoved = true; };
+      map.on("movestart", markMoved);
+      map.on("zoomstart", markMoved);
+      const refit = () => {
+        map.resize();
+        if (!userMoved) map.fitBounds(bounds, fitOptions);
+      };
       this.routeMap = map;
       map.addControl(new library.NavigationControl({ showCompass: false }), "top-left");
       map.on("style.load", () => {
@@ -664,13 +675,14 @@ class FordTriplogLogbook extends HTMLElement {
           });
         }
         status.remove();
+        refit();
       });
       map.on("error", () => {
         if (this.routeRequest === request && status.isConnected) {
           status.textContent = this.t("Basemap could not be loaded.", "Grundkarte konnte nicht geladen werden.");
         }
       });
-      this.mapResize = new ResizeObserver(() => map.resize());
+      this.mapResize = new ResizeObserver(refit);
       this.mapResize.observe(container);
     } catch (error) {
       if (this.routeRequest === request) {
