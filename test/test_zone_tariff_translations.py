@@ -83,6 +83,20 @@ class ZoneTariffTranslationTests(unittest.TestCase):
                 with self.subTest(language=language, step=step):
                     self.assertIsNone(GERMAN.search(values), values)
 
+    def test_no_leading_or_trailing_spaces(self):
+        # Hassfest rejects translation strings with surrounding whitespace.
+        def walk(value, path=""):
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    yield from walk(item, f"{path}.{key}")
+            elif isinstance(value, str):
+                yield path, value
+
+        for language, data in self.data.items():
+            for path, value in walk(data):
+                with self.subTest(language=language, path=path):
+                    self.assertEqual(value, value.strip())
+
     def test_meter_modes_have_labels(self):
         for language, data in self.data.items():
             for mode in ("auto", "session", "total"):

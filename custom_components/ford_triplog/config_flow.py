@@ -7252,10 +7252,10 @@ class FordTriplogOptionsFlow(OptionsFlow):
             "not_configured": "Not configured",
             "fixed_price": "Fixed price: {price} {currency}/kWh",
             "dynamic_summary": "Dynamic: {sensor} · {interval} min",
-            "energy_summary": " · Energy: {sensor} ({mode})",
+            "energy_summary": "Energy: {sensor} ({mode})",
             "no_sensor": "no sensor",
             "seasonal_summary": "Seasonal: {count} tariff period(s)",
-            "current_price": " · current {price} {currency}/kWh",
+            "current_price": "current {price} {currency}/kWh",
             "col_location": "Charging location",
             "col_vehicle": "Vehicle",
             "col_tariff": "Tariff",
@@ -7264,8 +7264,8 @@ class FordTriplogOptionsFlow(OptionsFlow):
             "stored_periods": "Stored tariff periods",
             "no_seasonal_periods": "No seasonal tariff periods stored yet.",
             "price_sensor_summary": "Price sensor: {sensor} · {interval} min",
-            "energy_sensor_summary": " · Energy sensor: {sensor}",
-            "meter_type_summary": " · Meter type: {mode}",
+            "energy_sensor_summary": "Energy sensor: {sensor}",
+            "meter_type_summary": "Meter type: {mode}",
             "not_selected": "not selected",
             "no_tariff": "No tariff configured yet.",
             "vehicle_id": "Vehicle ID {vehicle_id}",
@@ -7320,7 +7320,7 @@ class FordTriplogOptionsFlow(OptionsFlow):
                         interval=config["interval_minutes"],
                     )
                     if config.get("energy_sensor"):
-                        details += text["energy_summary"].format(
+                        details += " · " + text["energy_summary"].format(
                             sensor=config["energy_sensor"],
                             mode=text["meter_" + (config.get("energy_meter_mode") or "auto")],
                         )
@@ -7332,7 +7332,7 @@ class FordTriplogOptionsFlow(OptionsFlow):
                         today = date.today().isoformat()
                         active = next((period for period in periods if period['valid_from'] <= today <= period['valid_to']), None)
                         if active:
-                            details += text["current_price"].format(
+                            details += " · " + text["current_price"].format(
                                 price=f"{active['price_per_kwh']:.4f}", currency=active["currency"],
                             )
                 overview_rows.append(f"| {zone_name} | {vehicle['label']} | {details} |")
@@ -7404,11 +7404,11 @@ class FordTriplogOptionsFlow(OptionsFlow):
                 sensor=current.get("price_sensor") or text["not_selected"],
                 interval=current.get("interval_minutes", 15),
             )
-            tariff_details += text["energy_sensor_summary"].format(
+            tariff_details += " · " + text["energy_sensor_summary"].format(
                 sensor=current.get("energy_sensor") or text["not_selected"],
             )
             if current.get("energy_sensor"):
-                tariff_details += text["meter_type_summary"].format(
+                tariff_details += " · " + text["meter_type_summary"].format(
                     mode=text["meter_" + (current.get("energy_meter_mode") or "auto")],
                 )
         else:
