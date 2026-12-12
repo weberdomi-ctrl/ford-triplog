@@ -717,16 +717,18 @@ Simply copy the example configuration into Home Assistant and adjust the entity 
 - Custom receipt parser profile management
 - Vehicle selection restored after restarts
 
-## Next
+## Version 2.9 — Planned
 
 - Filter implausible first phone GPS points before OSRM matching ([#101](https://github.com/weberdomi-ctrl/ford-triplog/issues/101))
+- Add expenses from a photo or PDF directly in the Triplog panel ([#110](https://github.com/weberdomi-ctrl/ford-triplog/issues/110))
 - Optional EV versus combustion-engine cost comparison ([#75](https://github.com/weberdomi-ctrl/ford-triplog/issues/75))
+- Groundwork for separating the Triplog core from vehicle adapters
 
-## 3.x – Research
+## 3.x — Planned
 
+- Rename **Ford Triplog** to **Triplog**; existing installations keep their configuration, data and entity IDs
 - Manufacturer-neutral Triplog core with vehicle-specific adapters
 - Read-only vehicle adapters beyond Ford where technically feasible
-- Further separation of source-specific capabilities from the common Triplog core
 
 Complete roadmap:
 
