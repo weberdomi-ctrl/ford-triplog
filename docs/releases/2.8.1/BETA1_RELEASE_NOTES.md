@@ -2,7 +2,7 @@
 
 **Pre-release for testing — not a stable release.**
 
-Version `2.8.1-beta.1`, build `28012`. Based on stable `2.8.0` (build 28011).
+Version `2.8.1-beta.1`, build `28101`. Based on stable `2.8.0` (build 28011).
 
 ## Fixed
 
