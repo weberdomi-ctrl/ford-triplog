@@ -6,6 +6,7 @@ from typing import Any
 from pathlib import Path
 from homeassistant.core import HomeAssistant
 from .const import STORAGE_DIR
+from .currency import is_currency_code
 from .database import FordTriplogDatabase
 
 _LOGGER = logging.getLogger(__name__)
@@ -243,7 +244,7 @@ class ZoneTariffStorage:
             raise ValueError('Invalid price or interval')
         if mode == 'dynamic' and (not price_sensor or not price_sensor.startswith('sensor.')):
             raise ValueError('Dynamic tariff requires an HA price sensor')
-        if currency not in ('CHF', 'EUR'):
+        if not is_currency_code(currency):
             raise ValueError('Unsupported currency')
         def save():
             with sqlite3.connect(self.database.db_path) as db:
@@ -274,7 +275,7 @@ class ZoneTariffStorage:
     async def async_save_period(self, *, zone_id, period_id, valid_from, valid_to, price_per_kwh, currency):
         from datetime import date
         start, end = date.fromisoformat(valid_from), date.fromisoformat(valid_to)
-        if end < start or start.year != end.year or price_per_kwh < 0 or currency not in ("CHF", "EUR"):
+        if end < start or start.year != end.year or price_per_kwh < 0 or not is_currency_code(currency):
             raise ValueError("Invalid tariff period")
         def save():
             with sqlite3.connect(self.database.db_path) as db:
@@ -306,7 +307,7 @@ class ZoneTariffStorage:
     async def async_save_vehicle(self, *, vehicle_id, zone_id, mode, price_per_kwh=0, price_sensor='', energy_sensor=None, energy_meter_mode='auto', interval_minutes=15, currency='CHF'):
         if int(vehicle_id) < 1 or not zone_id.startswith('zone.') or mode not in ('fixed','seasonal','dynamic'):
             raise ValueError('Invalid vehicle, zone or mode')
-        if int(interval_minutes) not in (5,15,30,60) or float(price_per_kwh) < 0 or currency not in ('CHF','EUR'):
+        if int(interval_minutes) not in (5,15,30,60) or float(price_per_kwh) < 0 or not is_currency_code(currency):
             raise ValueError('Invalid tariff values')
         if mode == 'dynamic' and (not isinstance(price_sensor,str) or not price_sensor.startswith('sensor.')):
             raise ValueError('Dynamic tariff requires a price sensor')
@@ -351,7 +352,7 @@ class ZoneTariffStorage:
     async def async_save_vehicle_period(self, *, vehicle_id, zone_id, period_id, valid_from, valid_to, price_per_kwh, currency):
         from datetime import date
         start,end=date.fromisoformat(valid_from),date.fromisoformat(valid_to)
-        if end < start or start.year != end.year or float(price_per_kwh) < 0 or currency not in ('CHF','EUR'):
+        if end < start or start.year != end.year or float(price_per_kwh) < 0 or not is_currency_code(currency):
             raise ValueError('Invalid period')
         def save():
             with sqlite3.connect(self.database.db_path) as db:
