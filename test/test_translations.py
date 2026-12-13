@@ -31,11 +31,22 @@ FILES = {
 # down: move the text to the translation files and lower the limit. Receipt
 # parsers are not listed, because their German words are search patterns for
 # reading German receipts, not text shown to users.
+# Ratchet: hard-coded German texts per module may only go down. Every module
+# not listed here, including new ones, must have none. Parser modules match
+# German words on receipts and documents; they are listed so their count is
+# watched too.
 GERMAN_UI_TEXT_LIMITS = {
     "config_flow.py": 31,
     "expense_dialog.py": 12,
     "coordinator.py": 3,
     "sensor.py": 2,
+    "expense_receipt_parser.py": 15,
+    "financing_document.py": 3,
+    "location_label.py": 1,
+    "pending_charging_site_storage.py": 1,
+    "receipt_parser.py": 2,
+    "vehicle_document.py": 12,
+    "vehicle_insurance.py": 20,
 }
 
 GERMAN = re.compile(
@@ -171,7 +182,9 @@ class FormFieldLabelTests(unittest.TestCase):
 
 class HardCodedGermanTests(unittest.TestCase):
     def test_no_new_hard_coded_german_text(self):
-        for module, limit in GERMAN_UI_TEXT_LIMITS.items():
+        modules = sorted(path.name for path in ROOT.glob("*.py"))
+        for module in modules:
+            limit = GERMAN_UI_TEXT_LIMITS.get(module, 0)
             found = _german_ui_strings(ROOT / module)
             with self.subTest(module=module):
                 listing = "\n".join(f"  line {line}: {text[:70]!r}" for line, text in found)

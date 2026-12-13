@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import importlib.util
+import sys
 import unittest
 from pathlib import Path
 
@@ -66,18 +67,16 @@ import ast
 import logging
 from types import SimpleNamespace
 
-_COORDINATOR = _PATH.parent / "coordinator.py"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from coordinator_source import coordinator_methods  # noqa: E402
 
 
 def _load_update_method():
-    tree = ast.parse(_COORDINATOR.read_text(encoding="utf-8"))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "_update_charge_energy_values":
-            node.decorator_list = []
-            source = ast.unparse(node)
-            break
-    else:
+    node = coordinator_methods().get("_update_charge_energy_values")
+    if node is None:
         raise AssertionError("_update_charge_energy_values not found")
+    node.decorator_list = []
+    source = ast.unparse(node)
 
     def optional_float(value):
         try:
