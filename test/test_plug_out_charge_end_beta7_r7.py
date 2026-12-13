@@ -42,6 +42,7 @@ class FakeDtUtil:
 names = {
     "finish_charge", "_snapshot_attribute", "_parse_fordpass_datetime",
     "_fordpass_snapshot_times", "_last_charge_matches_current_charge",
+    "_local_charge_end_candidates", "_closest_fordpass_end",
 }
 methods = [COORDINATOR_METHODS[name] for name in sorted(names)]
 sandbox = {

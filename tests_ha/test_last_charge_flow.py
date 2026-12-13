@@ -1,0 +1,176 @@
+"""FordPass Last Charge that arrives only after the local charge was saved.
+
+Live case 13.12.2026: the charge was finalized locally after the 300 s wait,
+FordPass updated its Last Charge sensor only later (seen at an HA restart),
+and the startup reconcile stored the same charge a second time.
+"""
+from __future__ import annotations
+
+from datetime import timedelta
+
+import pytest
+from homeassistant.util import dt as dt_util
+
+from custom_components.ford_triplog.const import CONF_LAST_CHARGE
+
+from .conftest import HOME, Car, setup_vehicle
+
+LAST_CHARGE = "sensor.test_car_last_charge"
+PLUG = "sensor.test_car_plug"
+
+
+def ford_last_charge(begin, end, plug_out, first_soc, last_soc, kwh):
+    iso = lambda value: value.astimezone(dt_util.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+    return {
+        "chargerType": "AC_BASIC",
+        "energyConsumed": kwh,
+        "energyTransferDuration": {
+            "begin": iso(begin), "end": iso(end),
+            "totalTime": int((end - begin).total_seconds()),
+        },
+        "eventType": "ChargeData",
+        "location": {
+            "address": {"address1": "9 Schäfliwiese", "address2": None,
+                        "city": "Schübelbach", "country": "CHE",
+                        "postalCode": "8863", "state": "SZ"},
+            "latitude": HOME[0], "longitude": HOME[1],
+        },
+        "plugDetails": {
+            "plugInTime": iso(begin), "plugOutTime": iso(plug_out),
+            "totalPluggedInTime": int((plug_out - begin).total_seconds()),
+        },
+        "stateOfCharge": {"firstSOC": first_soc, "lastSOC": last_soc,
+                          "socDifference": last_soc - first_soc},
+        "timeStamp": iso(plug_out + timedelta(minutes=1)),
+        "unit_of_measurement": "kWh",
+    }
+
+
+@pytest.fixture(autouse=True)
+def fordpass_plug_sensor(monkeypatch):
+    """Behave like a FordPass vehicle that exposes an EV plug sensor."""
+    import custom_components.ford_triplog as component
+
+    monkeypatch.setattr(
+        component, "async_detect_vehicle_plug_entity", lambda hass, config, identity=None: PLUG
+    )
+
+
+@pytest.fixture
+def car(hass, freezer, clocked_sleep):
+    freezer.move_to("2026-12-13 13:40:00+00:00")
+    return Car(hass, freezer)
+
+
+@pytest.mark.parametrize(
+    "fordpass_ready_at_start",
+    [pytest.param(True, id="fordpass_ready"), pytest.param(False, id="fordpass_unavailable_first")],
+)
+async def test_late_last_charge_after_restart_is_not_a_second_charge(
+    hass, car, fordpass_ready_at_start
+) -> None:
+    old = ford_last_charge(
+        dt_util.parse_datetime("2026-12-12T11:46:00Z"),
+        dt_util.parse_datetime("2026-12-12T15:58:00Z"),
+        dt_util.parse_datetime("2026-12-12T16:10:00Z"), 22, 80, 42.0,
+    )
+    hass.states.async_set(LAST_CHARGE, "42.0", old)
+    hass.states.async_set(PLUG, "DISCONNECTED")
+    car.state["soc"] = 74
+    entry, runtime = await setup_vehicle(hass, car)
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_LAST_CHARGE: LAST_CHARGE}
+    )
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    runtime = hass.data["ford_triplog"][entry.entry_id]
+
+    # Plug in and charge 74 -> 80 %.
+    hass.states.async_set(PLUG, "CONNECTED")
+    await hass.async_block_till_done()
+    begin = dt_util.utcnow()
+    await car.set(charging="IN_PROGRESS")
+    for soc in (76, 78, 80):
+        await car.wait(600)
+        await car.set(soc=soc)
+    end = dt_util.utcnow()
+    await car.set(charging="COMPLETED")
+    # Live case: unplugged 19 minutes after charging completed.
+    await car.wait(19 * 60)
+    # Unplug; FordPass does not update Last Charge within the 300 s wait.
+    hass.states.async_set(PLUG, "DISCONNECTED")
+    await hass.async_block_till_done()
+    plug_out = dt_util.utcnow()
+    await car.wait(400)
+
+    charges = await runtime["history"].get_all_charges()
+    assert len(charges) == 1, charges
+    local_id = charges[0]["charge_id"]
+    print("LOCAL", charges[0]["start_time"], charges[0]["end_time"], charges[0].get("completion_time"))
+
+    # FordPass publishes the dataset later; Triplog sees it at the next start.
+    late = ford_last_charge(begin - timedelta(seconds=2), end + timedelta(seconds=4),
+                            plug_out - timedelta(seconds=5), 74, 80, 4.0)
+    if fordpass_ready_at_start:
+        hass.states.async_set(LAST_CHARGE, "4.0", late)
+    else:
+        # Live order at an HA restart: FordPass entities start unavailable.
+        hass.states.async_set(LAST_CHARGE, "unavailable", {})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    if not fordpass_ready_at_start:
+        await car.wait(2)
+        hass.states.async_set(LAST_CHARGE, "4.0", late)
+        await hass.async_block_till_done()
+    await car.wait(60)
+    runtime = hass.data["ford_triplog"][entry.entry_id]
+
+    charges = await runtime["history"].get_all_charges()
+    print("CHARGES", [(c["charge_id"], c["start_time"], c["end_time"], c.get("energy_source")) for c in charges])
+    assert [c["charge_id"] for c in charges] == [local_id]
+
+
+async def test_last_charge_during_wait_matches_after_long_plug_time(hass, car) -> None:
+    """FordPass publishes within the 300 s wait, plug-out 19 min after completion."""
+    old = ford_last_charge(
+        dt_util.parse_datetime("2026-12-12T11:46:00Z"),
+        dt_util.parse_datetime("2026-12-12T15:58:00Z"),
+        dt_util.parse_datetime("2026-12-12T16:10:00Z"), 22, 80, 42.0,
+    )
+    hass.states.async_set(LAST_CHARGE, "42.0", old)
+    hass.states.async_set(PLUG, "DISCONNECTED")
+    car.state["soc"] = 74
+    entry, _runtime = await setup_vehicle(hass, car)
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_LAST_CHARGE: LAST_CHARGE}
+    )
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    runtime = hass.data["ford_triplog"][entry.entry_id]
+
+    hass.states.async_set(PLUG, "CONNECTED")
+    await hass.async_block_till_done()
+    begin = dt_util.utcnow()
+    await car.set(charging="IN_PROGRESS")
+    for soc in (76, 78, 80):
+        await car.wait(600)
+        await car.set(soc=soc)
+    end = dt_util.utcnow()
+    await car.set(charging="COMPLETED")
+    await car.wait(19 * 60)
+    hass.states.async_set(PLUG, "DISCONNECTED")
+    await hass.async_block_till_done()
+    plug_out = dt_util.utcnow()
+    await car.wait(60)
+    hass.states.async_set(
+        LAST_CHARGE, "4.0",
+        ford_last_charge(begin - timedelta(seconds=2), end + timedelta(seconds=4),
+                         plug_out - timedelta(seconds=5), 74, 80, 4.0),
+    )
+    await hass.async_block_till_done()
+    await car.wait(400)
+
+    charges = await runtime["history"].get_all_charges()
+    assert len(charges) == 1, charges
+    assert charges[0]["energy_source"] == "ford_last_charge"
+    assert charges[0]["energy_added_kwh"] == pytest.approx(4.0)
