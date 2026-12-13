@@ -4,6 +4,7 @@ Run: python -m unittest discover -s test -p 'test_plug_out_charge_end_beta7_r7.p
 The coordinator's actual methods are extracted via AST to run without Home Assistant.
 """
 import ast
+import sys
 import asyncio
 from datetime import datetime, timedelta, timezone
 import logging
@@ -12,13 +13,11 @@ from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import AsyncMock, Mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from coordinator_source import coordinator_methods  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (ROOT / "custom_components/ford_triplog/coordinator.py").read_text(
-    encoding="utf-8"
-)
-TREE = ast.parse(SOURCE)
-COORD = next(n for n in TREE.body if isinstance(n, ast.ClassDef)
-             and n.name == "FordTriplogCoordinator")
+COORDINATOR_METHODS = coordinator_methods()
 
 END = datetime(2026, 11, 10, 5, 38, 16, tzinfo=timezone.utc)
 COMPLETED = datetime(2026, 11, 10, 3, 20, 47, tzinfo=timezone.utc)
@@ -44,9 +43,7 @@ names = {
     "finish_charge", "_snapshot_attribute", "_parse_fordpass_datetime",
     "_fordpass_snapshot_times", "_last_charge_matches_current_charge",
 }
-methods = [n for n in COORD.body
-           if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-           and n.name in names]
+methods = [COORDINATOR_METHODS[name] for name in sorted(names)]
 sandbox = {
     "Any": object,
     "datetime": datetime,

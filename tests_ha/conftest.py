@@ -109,9 +109,17 @@ def offline_services(monkeypatch):
 @pytest.fixture
 def clocked_sleep(monkeypatch, freezer):
     """Let coordinator sleeps advance the frozen clock instead of blocking."""
-    from custom_components.ford_triplog import coordinator
+    import importlib
+    import pkgutil
 
-    monkeypatch.setattr(coordinator, "asyncio", _ClockedAsyncio(freezer))
+    import custom_components.ford_triplog as component
+
+    clocked = _ClockedAsyncio(freezer)
+    for info in pkgutil.iter_modules(component.__path__):
+        if info.name == "coordinator" or info.name.startswith("coordinator_"):
+            module = importlib.import_module(f"{component.__name__}.{info.name}")
+            if getattr(module, "asyncio", None) is asyncio:
+                monkeypatch.setattr(module, "asyncio", clocked)
 
 
 # --- Shared helpers -------------------------------------------------------
