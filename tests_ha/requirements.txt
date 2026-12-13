@@ -1,0 +1,6 @@
+# Test harness for tests_ha/ (Ford Triplog running inside Home Assistant).
+# Needs Python 3.14. Bump both pins together: the frontend version must match
+# homeassistant/components/frontend/manifest.json of the Home Assistant
+# release that pytest-homeassistant-custom-component installs.
+pytest-homeassistant-custom-component==0.13.375
+home-assistant-frontend==20260930.5

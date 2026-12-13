@@ -1,6 +1,8 @@
 name: Tests
 
 # Runs every test in test/ plus basic checks on each push and pull request.
+# The ha-integration job runs tests_ha/, where Ford Triplog runs inside a
+# real Home Assistant (characterization tests for trips and charges).
 # Replaces the former per-feature workflows, which each ran a few test files
 # only when certain paths changed.
 
@@ -29,7 +31,26 @@ jobs:
         run: python -m compileall -q custom_components/ford_triplog
 
       - name: Lint (undefined names and syntax errors)
-        run: ruff check custom_components test --select F821,E9
+        run: ruff check custom_components test tests_ha --select F821,E9
 
       - name: Run all tests
         run: python -m pytest test -q
+
+  ha-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: tests_ha/requirements.txt
+
+      - name: Install Home Assistant test harness
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r tests_ha/requirements.txt
+
+      - name: Run Home Assistant tests
+        run: python -m pytest tests_ha -q -o asyncio_mode=auto -p no:cacheprovider
