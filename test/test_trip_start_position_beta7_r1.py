@@ -6,8 +6,12 @@ No Home Assistant install needed.
 """
 from datetime import datetime, timedelta, timezone
 from importlib.util import module_from_spec, spec_from_file_location
+import sys
 from pathlib import Path
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from coordinator_source import coordinator_methods, coordinator_source  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "custom_components" / "ford_triplog" / "trip_start_position.py"
@@ -139,7 +143,7 @@ class ParkGpsStaleTrackerTests(unittest.TestCase):
         self.assertIsNone(result)
 
     def test_coordinator_passes_bounded_tail_to_both_end_paths(self):
-        coordinator = (ROOT / "custom_components" / "ford_triplog" / "coordinator.py").read_text()
+        coordinator = coordinator_source()
         tracker = (ROOT / "custom_components" / "ford_triplog" / "route_tracker.py").read_text()
         self.assertIn("def get_recent_points(", tracker)
         self.assertGreaterEqual(coordinator.count("self.route_tracker.get_recent_points("), 2)

@@ -1,8 +1,12 @@
 """Beta 7 R2: OEM FordPass GPS timestamps and stale parking snapshots."""
 from datetime import datetime, timedelta, timezone
 from importlib.util import module_from_spec, spec_from_file_location
+import sys
 from pathlib import Path
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from coordinator_source import coordinator_methods, coordinator_source  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "ford_triplog"
 
@@ -126,7 +130,7 @@ class FordGpsTimestampTests(unittest.TestCase):
         self.assertIsNone(parking.parking_snapshot(state, NOW, allow_stale=True))
 
     def test_coordinator_reads_sensor_and_handles_sensor_event(self):
-        code = (ROOT / "coordinator.py").read_text()
+        code = coordinator_source()
         self.assertIn("resolve_oem_gps_timestamp(", code)
         self.assertIn("self._fordpass_gps_sensor_entity", code)
         self.assertIn("gps_timestamp_source", code)
