@@ -489,8 +489,9 @@ class FordTriplogLogbook extends HTMLElement {
     const card = element("div", null, "card");
     card.tabIndex = 0;
     card.setAttribute("role", "button");
-    const from = placeName(row.start_location) ?? "?";
-    const to = placeName(row.end_location) ?? "?";
+    // Home Assistant zone names ("Home", "Work") win over the town name.
+    const from = row.start_zone || placeName(row.start_location) || "?";
+    const to = row.end_zone || placeName(row.end_location) || "?";
     const title = from === to ? from : `${from} → ${to}`;
     card.setAttribute("aria-label", `${this.t("Show route", "Route anzeigen")}: ${title}`);
     card.append(element("div", title, "title"));
@@ -591,8 +592,8 @@ class FordTriplogLogbook extends HTMLElement {
       ? `${row.start_soc} → ${row.end_soc} %`
       : this.measure(row.start_soc ?? row.end_soc, "%");
     for (const [label, value] of [
-      [this.t("From", "Start"), row.start_location],
-      [this.t("To", "Ziel"), row.end_location],
+      [this.t("From", "Start"), [row.start_zone, row.start_location].filter(Boolean).join(" · ") || null],
+      [this.t("To", "Ziel"), [row.end_zone, row.end_location].filter(Boolean).join(" · ") || null],
       [this.t("Time", "Zeit"), row.end_time ? `${this.clock(row.start_time)}–${this.clock(row.end_time)}` : null],
       [this.t("Driving time", "Fahrzeit"), row.duration_seconds == null ? null : this.duration(row.duration_seconds)],
       [this.t("Energy", "Energie"), this.measure(row.energy_used_kwh, "kWh", 2)],

@@ -9,6 +9,7 @@ import voluptuous as vol
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.file_upload import process_uploaded_file
 from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.zone import async_active_zone
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -64,6 +65,21 @@ def _vehicle_picture_entity(hass, config):
             return entity_id
     return None
 
+
+
+def _zone_name(hass: HomeAssistant, latitude, longitude) -> str | None:
+    """Return the name of the active Home Assistant zone at a point.
+
+    Passive zones are ignored, like for device trackers. Computed when the
+    panel is shown, so zones created later also label older trips.
+    """
+    try:
+        lat = float(latitude)
+        lon = float(longitude)
+    except (TypeError, ValueError):
+        return None
+    zone_state = async_active_zone(hass, lat, lon)
+    return zone_state.name if zone_state is not None else None
 
 def _timestamp(value):
     try:
@@ -134,6 +150,11 @@ async def async_logbook(hass, connection, msg):
                     address = address.get("display_name") or format_address_short(address)
                 details[f"{endpoint}_location"] = short_location(
                     address if isinstance(address, str) else None
+                )
+                details[f"{endpoint}_zone"] = _zone_name(
+                    hass,
+                    trip.get(f"{endpoint}_latitude"),
+                    trip.get(f"{endpoint}_longitude"),
                 )
             if details["trip_id"]:
                 trip_locations[details["trip_id"]] = (
