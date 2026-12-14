@@ -215,3 +215,69 @@ def test_real_charge_log_fixture_is_anonymized() -> None:
     for private in ("WF0RPBEF", "Schäfliwiese", "Schübelbach", "47.1756"):
         assert private not in text
     assert len({e["id"] for e in REAL_ENTRIES}) == 20
+
+
+async def test_charge_log_links_paused_session_by_start_and_soc(hass, car_next_day) -> None:
+    """Real case 9./10.11.: FordPass end = plug-out, 2 h after local completion.
+
+    Start, SOC range and place match, so the ID is linked; no values change.
+    """
+    car = car_next_day
+    entry_10_11 = next(e for e in REAL_ENTRIES if e["id"] == "6af2ae053fe91c9cb1486e30")
+    set_charge_log(hass, [])
+    entry, runtime = await setup_vehicle(hass, car)
+
+    home = entry_10_11["location"]
+    local = {
+        "charge_id": "20261109T172542",
+        "start_time": "2026-11-09T17:25:42.976149+01:00",
+        "end_time": "2026-11-10T03:20:47.370068+00:00",
+        "completion_time": "2026-11-10T03:20:47.370068+00:00",
+        "start_soc": 19.0,
+        "end_soc": 80.0,
+        "energy_added_kwh": 45.5,
+        "energy_source": "charging_status",
+        "start_latitude": home["latitude"],
+        "start_longitude": home["longitude"],
+        "end_latitude": home["latitude"],
+        "end_longitude": home["longitude"],
+    }
+    assert await runtime["storage"].save_charge(local)
+
+    set_charge_log(hass, [entry_10_11])
+    await hass.async_block_till_done()
+    await car.wait(10)
+
+    charges = await runtime["history"].get_all_charges()
+    assert len(charges) == 1, charges
+    linked = charges[0]
+    assert linked["fordpass_charge_id"] == "6af2ae053fe91c9cb1486e30"
+    # Link only: local values stay.
+    assert linked["end_time"] == local["end_time"]
+    assert linked["energy_added_kwh"] == pytest.approx(45.5)
+
+
+async def test_charge_log_does_not_link_different_soc(hass, car_next_day) -> None:
+    """Same start but a different SOC range is a different session."""
+    car = car_next_day
+    entry_10_11 = next(e for e in REAL_ENTRIES if e["id"] == "6af2ae053fe91c9cb1486e30")
+    set_charge_log(hass, [])
+    entry, runtime = await setup_vehicle(hass, car)
+    home = entry_10_11["location"]
+    assert await runtime["storage"].save_charge({
+        "charge_id": "20261109T172542",
+        "start_time": "2026-11-09T17:25:42+01:00",
+        "end_time": "2026-11-10T03:20:47+00:00",
+        "start_soc": 19.0,
+        "end_soc": 60.0,
+        "start_latitude": home["latitude"],
+        "start_longitude": home["longitude"],
+    })
+
+    set_charge_log(hass, [entry_10_11])
+    await hass.async_block_till_done()
+    await car.wait(10)
+
+    charges = await runtime["history"].get_all_charges()
+    assert len(charges) == 1
+    assert charges[0].get("fordpass_charge_id") is None

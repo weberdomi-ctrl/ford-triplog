@@ -25,6 +25,8 @@ from typing import Any
 from homeassistant.core import State
 from homeassistant.util import dt as dt_util
 
+from .utils import optional_float
+
 
 # Log under the coordinator logger so log output stays in one place.
 _LOGGER = logging.getLogger(f"{__package__}.coordinator")
@@ -34,6 +36,11 @@ _LOGGER = logging.getLogger(f"{__package__}.coordinator")
 CHARGE_LOG_MAX_AGE_SECONDS = 7 * 24 * 3600
 # A charge within this margin of a FordPass session counts as overlapping.
 CHARGE_LOG_OVERLAP_TOLERANCE_SECONDS = 900
+# Link-only rule for sessions whose FordPass end is the plug-out time after
+# a long pause: same start, same SOC range, same place.
+CHARGE_LOG_LINK_START_TOLERANCE_SECONDS = 900
+CHARGE_LOG_LINK_SOC_TOLERANCE = 2.0
+CHARGE_LOG_LINK_LOCATION_TOLERANCE_METERS = 1000.0
 
 
 class ChargeLogMixin:
@@ -255,7 +262,9 @@ class ChargeLogMixin:
         # 3. A charge that represents the entry (already enriched from Last
         #    Charge, or too old to correct): link the ID only.
         for item in unlinked:
-            if self._archived_charge_represents_snapshot(item, snapshot):
+            if self._archived_charge_represents_snapshot(
+                item, snapshot
+            ) or self._charge_log_same_start_and_soc(item, snapshot):
                 if await self._async_link_charge_log_id(item, entry_id):
                     return "linked"
                 return "skipped"
@@ -292,6 +301,52 @@ class ChargeLogMixin:
         await self.storage.save_current_charge(recovered.to_dict())
         await self._finalize_charge(self._read_vehicle_state())
         return "recovered"
+
+    def _charge_log_same_start_and_soc(
+        self,
+        item: dict[str, Any],
+        snapshot: dict[str, Any],
+    ) -> bool:
+        """Return whether a charge has the same start, SOC range and place.
+
+        FordPass sometimes reports the plug-out time as the end of a session
+        that charged with pauses, hours after the local completion. Start,
+        SOC range and place still identify the session. Used to link the ID
+        only; no values are taken over.
+        """
+
+        ford_start, _ = self._fordpass_snapshot_times(snapshot)
+        local_start = self._parse_fordpass_datetime(item.get("start_time"))
+        if ford_start is None or local_start is None:
+            return False
+        if (
+            abs((local_start - ford_start).total_seconds())
+            > CHARGE_LOG_LINK_START_TOLERANCE_SECONDS
+        ):
+            return False
+
+        for local_key, ford_key in (("start_soc", "firstSOC"), ("end_soc", "lastSOC")):
+            local_soc = optional_float(item.get(local_key))
+            ford_soc = optional_float(
+                self._snapshot_attribute(snapshot, "stateOfCharge", ford_key)
+            )
+            if local_soc is None or ford_soc is None:
+                return False
+            if abs(local_soc - ford_soc) > CHARGE_LOG_LINK_SOC_TOLERANCE:
+                return False
+
+        attributes = snapshot.get("attributes")
+        location = attributes.get("location") if isinstance(attributes, dict) else None
+        if isinstance(location, dict):
+            ford_lat = optional_float(location.get("latitude"))
+            ford_lon = optional_float(location.get("longitude"))
+            local_lat = optional_float(item.get("end_latitude") or item.get("start_latitude"))
+            local_lon = optional_float(item.get("end_longitude") or item.get("start_longitude"))
+            if None not in (ford_lat, ford_lon, local_lat, local_lon):
+                distance = self._distance_meters(ford_lat, ford_lon, local_lat, local_lon)
+                if distance > CHARGE_LOG_LINK_LOCATION_TOLERANCE_METERS:
+                    return False
+        return True
 
     def _charge_log_overlapping_charge(
         self,
