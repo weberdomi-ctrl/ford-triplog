@@ -5,8 +5,12 @@ Run without Home Assistant:
 """
 from datetime import datetime, timedelta, timezone
 from importlib.util import module_from_spec, spec_from_file_location
+import sys
 from pathlib import Path
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from coordinator_source import coordinator_methods, coordinator_source  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "custom_components" / "ford_triplog" / "trip_start_position.py"
@@ -144,7 +148,7 @@ class PostOffFordGpsTests(unittest.TestCase):
         ))
 
     def test_coordinator_handles_both_update_and_finalize_paths(self):
-        text = (ROOT / "custom_components" / "ford_triplog" / "coordinator.py").read_text()
+        text = coordinator_source()
         self.assertGreaterEqual(text.count("confirmed_post_off_oem_parking_fix("), 2)
         self.assertIn("self.route_tracker.get_last_point(", text)
         self.assertIn("self._schedule_parking_position_save(refreshed)", text)

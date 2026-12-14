@@ -5,8 +5,12 @@ No Home Assistant dependency:
 """
 from datetime import datetime, timedelta, timezone
 from importlib.util import module_from_spec, spec_from_file_location
+import sys
 from pathlib import Path
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from coordinator_source import coordinator_methods, coordinator_source  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "custom_components" / "ford_triplog" / "trip_start_position.py"
@@ -197,8 +201,7 @@ class MissingOffParkingR4Tests(unittest.TestCase):
         ))
 
     def test_new_code_watches_and_rechecks_both_relevant_events(self):
-        coordinator = (ROOT / "custom_components" / "ford_triplog" /
-                       "coordinator.py").read_text()
+        coordinator = coordinator_source()
         self.assertIn("pending_ignition_off_parking_snapshot(", coordinator)
         self.assertGreaterEqual(coordinator.count(
             "latest_pre_off_route_point("), 2)

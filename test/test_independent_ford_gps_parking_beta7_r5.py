@@ -8,7 +8,11 @@ from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import SimpleNamespace
 import ast
+import sys
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from coordinator_source import coordinator_methods, coordinator_source  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENT = ROOT / "custom_components" / "ford_triplog"
@@ -25,17 +29,8 @@ gps = _load("ford_gps_r5", "fordpass_gps_timestamp.py")
 parking = _load("parking_r5", "trip_start_position.py")
 
 # Test the coordinator's actual method without importing Home Assistant.
-coordinator_source = (COMPONENT / "coordinator.py").read_text(encoding="utf-8")
-coordinator_tree = ast.parse(coordinator_source)
-cls = next(
-    node for node in coordinator_tree.body
-    if isinstance(node, ast.ClassDef) and node.name == "FordTriplogCoordinator"
-)
-method = next(
-    node for node in cls.body
-    if isinstance(node, ast.FunctionDef)
-    and node.name == "_confirmed_post_off_parking_fix"
-)
+coordinator_source = coordinator_source()
+method = coordinator_methods()["_confirmed_post_off_parking_fix"]
 function_source = ast.Module(body=[method], type_ignores=[])
 namespace = {
     "Any": object, "datetime": datetime,

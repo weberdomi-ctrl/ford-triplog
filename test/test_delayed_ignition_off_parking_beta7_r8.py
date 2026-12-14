@@ -6,8 +6,12 @@ fix just before OFF and a recorded phone tail 34 seconds earlier.
 """
 from datetime import datetime, timedelta, timezone
 from importlib.util import module_from_spec, spec_from_file_location
+import sys
 from pathlib import Path
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from coordinator_source import coordinator_methods, coordinator_source  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENT = ROOT / "custom_components" / "ford_triplog"
@@ -165,7 +169,7 @@ class R8DelayedParkingTests(unittest.TestCase):
         ))
 
     def test_actual_coordinator_calls_extended_validation_in_both_paths(self):
-        code = (COMPONENT / "coordinator.py").read_text()
+        code = coordinator_source()
         self.assertGreaterEqual(code.count("allow_delayed_phone=True"), 2)
         self.assertGreaterEqual(code.count(
             "max_age_seconds=PARK_OEM_PHONE_MAX_AGE_SECONDS"
