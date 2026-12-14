@@ -553,6 +553,11 @@ See [release notes](RELEASE_2.8.0.md).
 
 - Optional EV-versus-combustion cost comparison (Issue #75)
 
+## Data Maintenance
+
+- Recalculate stored trip energy and consumption with the current battery capacity, for all trips or a date range, in the maintenance area of the options (Issue #134)
+- Delete trips in a selected date range, with explicit confirmation; dependent Journeys and statistics are rebuilt afterwards
+
 ## Groundwork – Separating Core and Vehicle Adapters
 
 Preparation for 3.x. Behaviour and stored data stay unchanged for existing installations.
@@ -616,5 +621,5 @@ Additional future development areas include:
 | 2.6 | Released | Vehicle costs/TCO, documents/warranty, route-map metadata and configuration recovery |
 | 2.7 | Released | Dynamic tariffs incl. ct/kWh / Rp/kWh, external charging meters, route export, protected parking GPS, OSRM safeguards and charging reliability |
 | 2.8 | Stable | Triplog sidebar panel, second Route Tracker phone, European tariff currencies, parser profile management, persistent vehicle selection |
-| 2.9 | Planned | Phone GPS start filtering, receipt capture in the panel, EV-vs-ICE comparison, groundwork for core/adapter separation |
+| 2.9 | Planned | Phone GPS start filtering, receipt capture in the panel, EV-vs-ICE comparison, trip recalculation and cleanup, groundwork for core/adapter separation |
 | 3.x | Planned | Rename to Triplog, manufacturer-neutral core with vehicle adapters |
