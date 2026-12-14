@@ -69,6 +69,13 @@ function field(form, name, label, type, value = "") {
   return input;
 }
 
+// "Home → Work": zone names win over the town of the start/end address.
+function tripTitle(row) {
+  const from = row.start_zone || placeName(row.start_location) || "?";
+  const to = row.end_zone || placeName(row.end_location) || "?";
+  return from === to ? from : `${from} → ${to}`;
+}
+
 // "Wiesentalstrasse 4, 8730 Uznach" -> "Uznach"; "Home" -> "Home".
 function placeName(text) {
   if (!text) return null;
@@ -489,10 +496,7 @@ class FordTriplogLogbook extends HTMLElement {
     const card = element("div", null, "card");
     card.tabIndex = 0;
     card.setAttribute("role", "button");
-    // Home Assistant zone names ("Home", "Work") win over the town name.
-    const from = row.start_zone || placeName(row.start_location) || "?";
-    const to = row.end_zone || placeName(row.end_location) || "?";
-    const title = from === to ? from : `${from} → ${to}`;
+    const title = tripTitle(row);
     card.setAttribute("aria-label", `${this.t("Show route", "Route anzeigen")}: ${title}`);
     card.append(element("div", title, "title"));
     const chips = element("div", null, "chips");
@@ -621,7 +625,7 @@ class FordTriplogLogbook extends HTMLElement {
     const latest = trips.at(-1);
     void this.showRoute(journeys.length
       ? this.journeyTarget(journeys[0], 0, journeys.length)
-      : { trip_id: latest.trip_id, start_time: latest.start_time });
+      : { trip_id: latest.trip_id, start_time: latest.start_time, label: tripTitle(latest) });
   }
 
   journeyTarget(journey, index, count) {
