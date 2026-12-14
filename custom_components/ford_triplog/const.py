@@ -79,6 +79,8 @@ CONF_CHARGING: Final = "charging"
 # config flow.
 CONF_PLUG_STATUS: Final = "plug_status"
 CONF_LAST_CHARGE: Final = "last_charge"
+# FordPass charge log (energy transfer log): auto-detected, not a flow field.
+CONF_CHARGE_LOG: Final = "charge_log"
 CONF_BATTERY_CAPACITY: Final = "battery_capacity_kwh"
 CONF_VEHICLE_ID: Final = "vehicle_id"
 CONF_VEHICLE_NAME: Final = "vehicle_name"

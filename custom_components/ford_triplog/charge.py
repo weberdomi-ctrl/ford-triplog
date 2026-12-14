@@ -102,6 +102,9 @@ class Charge:
         # FordPass Last Charge data is initially retained as a complete raw
         # snapshot. Field-by-field normalization follows in the next phase.
         self.fordpass_last_charge: dict[str, Any] | None = None
+        # Stable FordPass session ID from the charge log (energy transfer
+        # log). Links this charge to exactly one FordPass dataset.
+        self.fordpass_charge_id: str | None = None
         self.last_charge_baseline_signature: str | None = None
         self.fordpass_pending: bool = False
         self.data_source: str = "local"
@@ -473,6 +476,7 @@ class Charge:
             "charging_site_type": self.charging_site_type,
             "charging_site_distance_m": self.charging_site_distance_m,
             "fordpass_last_charge": self.fordpass_last_charge,
+            "fordpass_charge_id": self.fordpass_charge_id,
             "last_charge_baseline_signature": (
                 self.last_charge_baseline_signature
             ),
@@ -653,6 +657,7 @@ class Charge:
         charge.charging_site_distance_m = data.get("charging_site_distance_m")
 
         charge.fordpass_last_charge = data.get("fordpass_last_charge")
+        charge.fordpass_charge_id = data.get("fordpass_charge_id")
         charge.last_charge_baseline_signature = data.get(
             "last_charge_baseline_signature"
         )
