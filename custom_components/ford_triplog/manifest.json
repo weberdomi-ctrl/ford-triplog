@@ -10,7 +10,8 @@
     "file_upload",
     "http",
     "panel_custom",
-    "websocket_api"
+    "websocket_api",
+    "zone"
   ],
   "documentation": "https://github.com/weberdomi-ctrl/ford-triplog",
   "integration_type": "device",
