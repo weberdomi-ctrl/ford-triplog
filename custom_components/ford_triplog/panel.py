@@ -16,6 +16,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .const import BUILD, CONF_ODOMETER, CONF_SOC, CONF_TRACKER, DOMAIN
+from .coordinator_charge_power import charge_power_value, summarize_charge_power
 from .journey import build_pause_id
 from .location_label import short_location
 from .route_history import async_build_route_feature_collection
@@ -80,6 +81,19 @@ def _zone_name(hass: HomeAssistant, latitude, longitude) -> str | None:
         return None
     zone_state = async_active_zone(hass, lat, lon)
     return zone_state.name if zone_state is not None else None
+
+def _live_power(hass: HomeAssistant, coordinator) -> float | None:
+    """Return the current charging power in kW, if the sensor exists."""
+    entity_id = getattr(coordinator, "charge_power_entity", None)
+    if not entity_id:
+        return None
+    return charge_power_value(hass.states.get(entity_id))
+
+
+def _live_power_curve(coordinator):
+    getter = getattr(coordinator, "charge_power_live_curve", None)
+    return getter() if callable(getter) else None
+
 
 def _timestamp(value):
     try:
@@ -182,6 +196,9 @@ async def async_logbook(hass, connection, msg):
                 if charge.energy_billed_kwh is not None else charge.energy_added_kwh,
                 cost_total=charge.cost_total,
                 currency=charge.currency,
+                power_peak_kw=charge.power_peak_kw,
+                power_average_kw=charge.power_average_kw,
+                has_power_curve=bool(charge.power_sample_count),
             )
 
         # A charge in progress is not in the history yet; show it live.
@@ -198,6 +215,9 @@ async def async_logbook(hass, connection, msg):
                 current_soc=current.last_live_charging_soc,
                 energy_kwh=current.charger_energy_output_kwh,
                 charging_type=current.charging_type,
+                charge_id=current.charge_id,
+                power_kw=_live_power(hass, runtime.get("coordinator")),
+                has_power_curve=bool(_live_power_curve(runtime.get("coordinator"))),
             )
 
         for journey in await runtime["journey_storage"].get_all_journeys():
@@ -381,6 +401,38 @@ async def async_edit_charge(hass, connection, msg):
     connection.send_result(msg["id"])
 
 
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): "ford_triplog/logbook/charge_power",
+    vol.Required("entry_id"): str,
+    vol.Required("charge_id"): vol.All(str, vol.Length(min=1)),
+})
+@websocket_api.async_response
+async def async_charge_power(hass, connection, msg):
+    """Return the recorded charging power curve of one charge."""
+    entry_id = msg["entry_id"]
+    if entry_id not in _vehicles(hass):
+        connection.send_error(msg["id"], "not_found", "Vehicle is unavailable")
+        return
+    runtime = hass.data[DOMAIN][entry_id]
+    coordinator = runtime.get("coordinator")
+    curve = _live_power_curve(coordinator)
+    if not curve or curve.get("charge_id") != msg["charge_id"]:
+        curve = await coordinator.storage.database.load_charge_power_curve(
+            msg["charge_id"]
+        )
+    if not curve:
+        connection.send_error(msg["id"], "not_found", "No charging curve")
+        return
+    connection.send_result(msg["id"], {
+        "charge_id": msg["charge_id"],
+        "status": curve.get("status"),
+        "unit": curve.get("unit") or "kW",
+        "samples": curve.get("samples") or [],
+        **summarize_charge_power(curve.get("samples") or []),
+    })
+
+
 async def async_register_logbook(hass: HomeAssistant) -> None:
     """Register the shared sidebar once for all configured vehicles."""
     domain_data = hass.data[DOMAIN]
@@ -396,6 +448,7 @@ async def async_register_logbook(hass: HomeAssistant) -> None:
             websocket_api.async_register_command(hass, async_logbook_route)
             websocket_api.async_register_command(hass, async_attach_receipt)
             websocket_api.async_register_command(hass, async_edit_charge)
+            websocket_api.async_register_command(hass, async_charge_power)
             domain_data[_API_REGISTERED] = True
         if not domain_data.get("_logbook_panel_registered"):
             await panel_custom.async_register_panel(

@@ -1169,6 +1169,17 @@ class FordTriplogDatabase:
                     )
                     db.execute(
                         """
+                        CREATE TABLE IF NOT EXISTS charge_power_curves (
+                            vehicle_id INTEGER NOT NULL DEFAULT 1,
+                            charge_id TEXT NOT NULL,
+                            data TEXT NOT NULL,
+                            PRIMARY KEY (vehicle_id, charge_id),
+                            FOREIGN KEY (vehicle_id) REFERENCES vehicles(vehicle_id)
+                        )
+                        """
+                    )
+                    db.execute(
+                        """
                         CREATE TABLE IF NOT EXISTS migration_state (
                             migration_id TEXT PRIMARY KEY,
                             completed_at TEXT NOT NULL
@@ -2393,6 +2404,70 @@ class FordTriplogDatabase:
         except Exception:
             _LOGGER.exception("Unable to read routes for Trip IDs from SQLite")
             return []
+
+    async def save_charge_power_curve(
+        self,
+        charge_id: str,
+        data: dict[str, Any],
+    ) -> bool:
+        """Insert or replace the charging power curve of one charge."""
+
+        normalized_id = str(charge_id or "").strip()
+        if not normalized_id:
+            return False
+        payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+        def _write() -> None:
+            with sqlite3.connect(self.db_path) as db:
+                db.execute(
+                    """
+                    INSERT INTO charge_power_curves (vehicle_id, charge_id, data)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(vehicle_id, charge_id) DO UPDATE SET
+                        data = excluded.data
+                    """,
+                    (self.vehicle_id, normalized_id, payload),
+                )
+                db.commit()
+
+        try:
+            await self.hass.async_add_executor_job(_write)
+            return True
+        except Exception:
+            _LOGGER.exception(
+                "Unable to save charging power curve: %s", normalized_id
+            )
+            return False
+
+    async def load_charge_power_curve(
+        self,
+        charge_id: str,
+    ) -> dict[str, Any] | None:
+        """Load the charging power curve of one charge."""
+
+        normalized_id = str(charge_id or "").strip()
+        if not normalized_id:
+            return None
+
+        def _read() -> dict[str, Any] | None:
+            with sqlite3.connect(self.db_path) as db:
+                row = db.execute(
+                    "SELECT data FROM charge_power_curves "
+                    "WHERE vehicle_id = ? AND charge_id = ?",
+                    (self.vehicle_id, normalized_id),
+                ).fetchone()
+            if row is None:
+                return None
+            data = json.loads(row[0])
+            return data if isinstance(data, dict) else None
+
+        try:
+            return await self.hass.async_add_executor_job(_read)
+        except Exception:
+            _LOGGER.exception(
+                "Unable to read charging power curve: %s", normalized_id
+            )
+            return None
 
     async def load_route(
         self,

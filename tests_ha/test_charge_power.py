@@ -1,0 +1,153 @@
+"""Charging power curve: recorded per charge, survives a restart, panel API."""
+from __future__ import annotations
+
+import pytest
+
+from custom_components.ford_triplog.coordinator_charge_power import (
+    charge_power_value,
+    summarize_charge_power,
+)
+
+from .conftest import Car, setup_vehicle
+from .test_panel_zones import _Connection
+
+POWER = "sensor.test_car_elvehchargingpower"
+
+
+@pytest.fixture(autouse=True)
+def fordpass_power(monkeypatch):
+    """Behave like a FordPass vehicle with a charging power sensor."""
+    import custom_components.ford_triplog as component
+
+    monkeypatch.setattr(
+        component,
+        "async_detect_vehicle_charge_power_entity",
+        lambda hass, config, identity=None: POWER,
+    )
+
+
+@pytest.fixture
+def car(hass, freezer, clocked_sleep):
+    freezer.move_to("2026-12-15 17:55:00+00:00")
+    return Car(hass, freezer)
+
+
+async def set_power(hass, kw) -> None:
+    hass.states.async_set(POWER, str(kw), {"unit_of_measurement": "kW"})
+    await hass.async_block_till_done()
+
+
+async def charge_with_power(hass, car: Car, profile) -> None:
+    """Charge; profile is a list of (minutes, kW, soc) steps."""
+    await car.set(charging="IN_PROGRESS")
+    for minutes, kw, soc in profile:
+        await car.set(soc=soc)
+        await set_power(hass, kw)
+        await car.wait(minutes * 60)
+
+
+async def charge_power_ws(hass, entry_id, charge_id):
+    from custom_components.ford_triplog.panel import async_charge_power
+
+    connection = _Connection()
+    async_charge_power(
+        hass, connection,
+        {"id": 1, "type": "ford_triplog/logbook/charge_power",
+         "entry_id": entry_id, "charge_id": charge_id},
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    return connection
+
+
+def test_power_value_and_summary() -> None:
+    from types import SimpleNamespace as S
+
+    assert charge_power_value(S(state="-0.2", attributes={"unit_of_measurement": "kW"})) == 0.0
+    assert charge_power_value(S(state="9800", attributes={"unit_of_measurement": "W"})) == 9.8
+    assert charge_power_value(S(state="unavailable", attributes={})) is None
+    assert charge_power_value(S(state="9999", attributes={"unit_of_measurement": "kW"})) is None
+
+    # 1 h at 10 kW, 30 min at 5 kW, then 0: 12.5 kWh over 1.5 h charging.
+    summary = summarize_charge_power([[0, 10.0, 25], [3600, 5.0, 60], [5400, 0.0, 80]])
+    assert summary == {
+        "power_peak_kw": 10.0,
+        "power_average_kw": pytest.approx(8.33, abs=0.01),
+        "power_energy_kwh": 12.5,
+        "power_sample_count": 3,
+    }
+
+
+async def test_charging_curve_is_recorded_and_summarized(hass, car) -> None:
+    car.state["soc"] = 25
+    await set_power(hass, 0)
+    entry, runtime = await setup_vehicle(hass, car)
+
+    await charge_with_power(hass, car, [
+        (1, -0.2, 25), (60, 10.1, 26), (60, 9.9, 39), (30, 10.2, 52), (10, 0.0, 58),
+    ])
+    await car.set(charging="COMPLETE")
+    await car.wait(400)  # past the FordPass wait
+
+    charges = await runtime["history"].get_all_charges()
+    assert len(charges) == 1, charges
+    charge = charges[0]
+    assert charge["power_peak_kw"] == 10.2
+    # 60' 10.1 + 60' 9.9 + 30' 10.2 = 25.1 kWh; the -0.2 start counts as 0.
+    assert charge["power_energy_kwh"] == pytest.approx(25.1, abs=0.05)
+    assert charge["power_average_kw"] == pytest.approx(10.04, abs=0.05)
+    assert charge["power_sample_count"] == 5
+
+    ws = await charge_power_ws(hass, entry.entry_id, charge["charge_id"])
+    assert ws.error is None, ws.error
+    assert ws.result["status"] == "completed"
+    assert [s[1] for s in ws.result["samples"]] == [0.0, 10.1, 9.9, 10.2, 0.0]
+    assert ws.result["samples"][1][2] == 26
+
+    missing = await charge_power_ws(hass, entry.entry_id, "19990101T000000")
+    assert missing.error and missing.error[0] == "not_found"
+
+
+async def test_curve_survives_restart_during_charge(hass, car) -> None:
+    car.state["soc"] = 25
+    await set_power(hass, 0)
+    entry, runtime = await setup_vehicle(hass, car)
+
+    await charge_with_power(hass, car, [(5, 9.8, 26), (5, 10.1, 27)])
+    charge_id = runtime["coordinator"].current_charge.charge_id
+
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    runtime = hass.data["ford_triplog"][entry.entry_id]
+    coordinator = runtime["coordinator"]
+    assert coordinator.current_charge.charge_id == charge_id
+
+    live = await charge_power_ws(hass, entry.entry_id, charge_id)
+    assert live.error is None, live.error
+    # 0 kW at the start (sensor not yet updated), then the two steps.
+    assert [s[1] for s in live.result["samples"]] == [0.0, 9.8, 10.1]
+
+    # FordPass keeps reporting while charging; the next update resumes the
+    # charge after the restart (as live on 15.12.).
+    await car.set(soc=28)
+    await set_power(hass, 0.0)
+    await car.set(charging="COMPLETE")
+    await car.wait(400)
+    charges = await runtime["history"].get_all_charges()
+    assert [c["power_sample_count"] for c in charges] == [4]
+    assert charges[0]["power_peak_kw"] == 10.1
+
+
+async def test_no_power_sensor_no_curve(hass, car, monkeypatch) -> None:
+    import custom_components.ford_triplog as component
+
+    monkeypatch.setattr(
+        component, "async_detect_vehicle_charge_power_entity",
+        lambda hass, config, identity=None: None,
+    )
+    entry, runtime = await setup_vehicle(hass, car)
+    await charge_with_power(hass, car, [(30, 10.0, 60)])
+    await car.set(charging="COMPLETE")
+    await car.wait(400)
+    charges = await runtime["history"].get_all_charges()
+    assert charges[0]["power_sample_count"] == 0
+    assert charges[0]["power_peak_kw"] is None
