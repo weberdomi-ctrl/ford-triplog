@@ -114,6 +114,8 @@ from .const import (
     CONF_CHARGING,
     CONF_IGNITION,
     CONF_LAST_CHARGE,
+    CONF_OUTSIDE_TEMPERATURE,
+    CONF_OUTSIDE_TEMPERATURE_OPEN_METEO,
     CONF_ODOMETER,
     CONF_SMART_TRIP,
     CONF_SMART_TRIP_TIMEOUT,
@@ -6576,11 +6578,17 @@ class FordTriplogOptionsFlow(OptionsFlow):
             else:
                 updated_options = dict(context_entry.options)
                 updated_options.update(user_input)
+                updated_options[CONF_OUTSIDE_TEMPERATURE_OPEN_METEO] = bool(
+                    user_input.get(CONF_OUTSIDE_TEMPERATURE_OPEN_METEO)
+                )
 
                 # Optional vehicle sources must explicitly override values from
                 # config_entry.data as well. Storing None makes it possible to
                 # disable a source that was selected during initial setup.
-                for key in (CONF_SOC, CONF_CHARGING, CONF_LAST_CHARGE):
+                for key in (
+                    CONF_SOC, CONF_CHARGING, CONF_LAST_CHARGE,
+                    CONF_OUTSIDE_TEMPERATURE,
+                ):
                     updated_options[key] = user_input.get(key)
 
                 self.hass.config_entries.async_update_entry(
@@ -6618,6 +6626,18 @@ class FordTriplogOptionsFlow(OptionsFlow):
                         vol.Optional(CONF_LAST_CHARGE): selector.EntitySelector(
                             selector.EntitySelectorConfig(domain="sensor", exclude_entities=blocked_sensors)
                         ),
+                        vol.Optional(CONF_OUTSIDE_TEMPERATURE): selector.EntitySelector(
+                            selector.EntitySelectorConfig(
+                                domain=["sensor", "weather"],
+                                exclude_entities=blocked_sensors,
+                            )
+                        ),
+                        vol.Optional(
+                            CONF_OUTSIDE_TEMPERATURE_OPEN_METEO,
+                            default=bool(
+                                context_config.get(CONF_OUTSIDE_TEMPERATURE_OPEN_METEO)
+                            ),
+                        ): selector.BooleanSelector(),
                     }
                 ),
                 context_config,

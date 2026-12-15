@@ -140,6 +140,10 @@ async def async_logbook(hass, connection, msg):
                     "trip_id", "end_time", "distance_km", "duration_seconds",
                     "energy_used_kwh", "consumption_kwh_100km", "average_speed_kmh",
                     "start_soc", "end_soc", "soc_used", "soc_recovered",
+                    "start_outside_temp_c", "end_outside_temp_c",
+                    "avg_outside_temp_c", "preconditioned",
+                    "preconditioning_minutes", "preconditioning_on_grid",
+                    "start_plug_connected", "unplugged_minutes_before_start",
                 )
             }
             end = _timestamp(details["end_time"])
