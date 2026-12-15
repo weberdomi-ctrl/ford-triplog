@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.9.0b1 (test build 29001)
+
+### Added
+- Optional outside temperature source per vehicle (temperature sensor or weather entity) under Settings → Vehicle sensors. The temperature is stored at trip start and trip end, plus the average.
+- Preconditioning context per trip, auto-detected from the FordPass remote-start entities: whether the vehicle was preconditioned before the trip, for how long, whether it was plugged in at the time (grid vs. battery), and the remaining remote-start time at ignition ON. A finished session still counts when the trip starts within 15 minutes.
+- Plug state at trip start and minutes since unplugging.
+- New trip details in the Triplog panel (outside temperature, preconditioning) and new columns in the trip CSV export.
+
 ## 2.8.0 (stable, build 28011)
 
 ### Added
