@@ -13,6 +13,8 @@ Outside temperature and preconditioning context per trip (2.9 preview).
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from datetime import datetime, timedelta
 from math import isfinite
 from typing import Any, Callable
@@ -21,6 +23,11 @@ from homeassistant.core import Event, HomeAssistant, State, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
+
+_LOGGER = logging.getLogger(__name__)
+
+OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+OPEN_METEO_TIMEOUT_SECONDS = 8
 
 # A finished preconditioning session still counts for the next trip when the
 # trip starts within this window after the session ended.
@@ -73,6 +80,52 @@ def read_outside_temperature_c(state: State | None) -> float | None:
     return _to_celsius(
         state.state, state.attributes.get("unit_of_measurement") or "°C"
     )
+
+
+def open_meteo_params(latitude: Any, longitude: Any) -> dict[str, str] | None:
+    """Request parameters; coordinates rounded to ~1 km for privacy."""
+    try:
+        lat, lon = float(latitude), float(longitude)
+    except (TypeError, ValueError):
+        return None
+    if not (isfinite(lat) and isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
+        return None
+    if lat == 0 and lon == 0:
+        return None
+    return {
+        "latitude": f"{lat:.2f}",
+        "longitude": f"{lon:.2f}",
+        "current": "temperature_2m",
+        "temperature_unit": "celsius",
+    }
+
+
+def parse_open_meteo(payload: Any) -> float | None:
+    if not isinstance(payload, dict):
+        return None
+    current = payload.get("current")
+    if not isinstance(current, dict):
+        return None
+    return _to_celsius(current.get("temperature_2m"), "°C")
+
+
+async def async_open_meteo_temperature(
+    session: Any, latitude: Any, longitude: Any
+) -> float | None:
+    """Current 2 m air temperature at the vehicle position, or None."""
+    params = open_meteo_params(latitude, longitude)
+    if params is None or session is None:
+        return None
+    try:
+        async with asyncio.timeout(OPEN_METEO_TIMEOUT_SECONDS):
+            async with session.get(OPEN_METEO_URL, params=params) as response:
+                if response.status != 200:
+                    _LOGGER.debug("Open-Meteo HTTP %s", response.status)
+                    return None
+                return parse_open_meteo(await response.json(content_type=None))
+    except Exception as err:  # noqa: BLE001 - network data is best-effort
+        _LOGGER.debug("Open-Meteo lookup failed: %s", err)
+        return None
 
 
 def plug_connected(state: State | None) -> bool | None:
@@ -131,12 +184,16 @@ class TripClimateTracker:
         hass: HomeAssistant,
         *,
         temperature_entity: str | None,
+        use_open_meteo: bool = False,
+        session: Any = None,
         plug_entity: str | None,
         remote_start_status_entity: str | None,
         remote_start_countdown_entity: str | None,
     ) -> None:
         self.hass = hass
         self.temperature_entity = temperature_entity or None
+        self.use_open_meteo = bool(use_open_meteo)
+        self.session = session
         self.plug_entity = plug_entity or None
         self.status_entity = remote_start_status_entity or None
         self.countdown_entity = remote_start_countdown_entity or None
@@ -147,7 +204,9 @@ class TripClimateTracker:
 
     @property
     def enabled(self) -> bool:
-        return bool(self.temperature_entity or self.status_entity)
+        return bool(
+            self.temperature_entity or self.use_open_meteo or self.status_entity
+        )
 
     @callback
     def async_start(self) -> None:
@@ -200,6 +259,28 @@ class TripClimateTracker:
         if not self.temperature_entity:
             return None
         return read_outside_temperature_c(self.hass.states.get(self.temperature_entity))
+
+    async def async_temperature(
+        self, latitude: Any, longitude: Any
+    ) -> tuple[float | None, str | None]:
+        """Open-Meteo at the vehicle position first, then the HA entity."""
+        if self.use_open_meteo:
+            value = await async_open_meteo_temperature(self.session, latitude, longitude)
+            if value is not None:
+                return value, "open_meteo"
+        value = self.temperature_c()
+        return value, (self.temperature_entity if value is not None else None)
+
+    async def async_start_snapshot(self, latitude: Any, longitude: Any) -> dict[str, Any]:
+        result = self.start_snapshot()
+        value, source = await self.async_temperature(latitude, longitude)
+        result["start_outside_temp_c"] = value
+        result["outside_temp_source"] = source
+        return result
+
+    async def async_end_snapshot(self, latitude: Any, longitude: Any) -> dict[str, Any]:
+        value, source = await self.async_temperature(latitude, longitude)
+        return {"end_outside_temp_c": value, "end_outside_temp_source": source}
 
     def start_snapshot(self) -> dict[str, Any]:
         """Climate context at ignition ON."""

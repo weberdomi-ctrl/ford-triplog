@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import sys
 import types
@@ -100,6 +101,72 @@ class TemperatureTests(unittest.TestCase):
     def test_weather_entity(self):
         state = FakeState("weather.home", "cloudy", {"temperature": 2.4, "temperature_unit": "°C"})
         self.assertEqual(climate.read_outside_temperature_c(state), 2.4)
+
+
+class FakeResponse:
+    def __init__(self, status, payload):
+        self.status, self.payload = status, payload
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def json(self, content_type=None):
+        return self.payload
+
+
+class FakeSession:
+    def __init__(self, status=200, payload=None, error=None):
+        self.status, self.payload, self.error = status, payload, error
+        self.calls = []
+
+    def get(self, url, params=None):
+        self.calls.append((url, params))
+        if self.error:
+            raise self.error
+        return FakeResponse(self.status, self.payload)
+
+
+class OpenMeteoTests(unittest.TestCase):
+    def test_params_rounded(self):
+        params = climate.open_meteo_params(47.18234, 8.93311)
+        self.assertEqual((params["latitude"], params["longitude"]), ("47.18", "8.93"))
+        self.assertIsNone(climate.open_meteo_params(None, 8.9))
+        self.assertIsNone(climate.open_meteo_params(0, 0))
+        self.assertIsNone(climate.open_meteo_params(95, 8.9))
+
+    def test_lookup_and_fallback(self):
+        hass = FakeHass()
+        hass.states.set(FakeState(TEMP, "4.6", {"unit_of_measurement": "°C"}))
+        session = FakeSession(payload={"current": {"temperature_2m": -1.3}})
+        tracker = climate.TripClimateTracker(
+            hass, temperature_entity=TEMP, use_open_meteo=True, session=session,
+            plug_entity=None, remote_start_status_entity=None,
+            remote_start_countdown_entity=None,
+        )
+        value, source = asyncio.run(tracker.async_temperature(47.18, 8.93))
+        self.assertEqual((value, source), (-1.3, "open_meteo"))
+
+        tracker.session = FakeSession(error=OSError("offline"))
+        self.assertEqual(asyncio.run(tracker.async_temperature(47.18, 8.93)), (4.6, TEMP))
+
+        tracker.session = FakeSession(status=500)
+        self.assertEqual(asyncio.run(tracker.async_temperature(47.18, 8.93)), (4.6, TEMP))
+
+    def test_disabled_uses_entity_only(self):
+        hass = FakeHass()
+        hass.states.set(FakeState(TEMP, "4.6", {"unit_of_measurement": "°C"}))
+        session = FakeSession(payload={"current": {"temperature_2m": -1.3}})
+        tracker = climate.TripClimateTracker(
+            hass, temperature_entity=TEMP, use_open_meteo=False, session=session,
+            plug_entity=None, remote_start_status_entity=None,
+            remote_start_countdown_entity=None,
+        )
+        snap = asyncio.run(tracker.async_end_snapshot(47.18, 8.93))
+        self.assertEqual(snap["end_outside_temp_c"], 4.6)
+        self.assertEqual(session.calls, [])
 
 
 class PreconditioningTests(unittest.TestCase):

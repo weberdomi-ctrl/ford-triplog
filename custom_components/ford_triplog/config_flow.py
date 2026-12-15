@@ -115,6 +115,7 @@ from .const import (
     CONF_IGNITION,
     CONF_LAST_CHARGE,
     CONF_OUTSIDE_TEMPERATURE,
+    CONF_OUTSIDE_TEMPERATURE_OPEN_METEO,
     CONF_ODOMETER,
     CONF_SMART_TRIP,
     CONF_SMART_TRIP_TIMEOUT,
@@ -6577,6 +6578,9 @@ class FordTriplogOptionsFlow(OptionsFlow):
             else:
                 updated_options = dict(context_entry.options)
                 updated_options.update(user_input)
+                updated_options[CONF_OUTSIDE_TEMPERATURE_OPEN_METEO] = bool(
+                    user_input.get(CONF_OUTSIDE_TEMPERATURE_OPEN_METEO)
+                )
 
                 # Optional vehicle sources must explicitly override values from
                 # config_entry.data as well. Storing None makes it possible to
@@ -6628,6 +6632,12 @@ class FordTriplogOptionsFlow(OptionsFlow):
                                 exclude_entities=blocked_sensors,
                             )
                         ),
+                        vol.Optional(
+                            CONF_OUTSIDE_TEMPERATURE_OPEN_METEO,
+                            default=bool(
+                                context_config.get(CONF_OUTSIDE_TEMPERATURE_OPEN_METEO)
+                            ),
+                        ): selector.BooleanSelector(),
                     }
                 ),
                 context_config,

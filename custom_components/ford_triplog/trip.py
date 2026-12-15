@@ -25,6 +25,7 @@ CLIMATE_FIELDS = (
     "end_outside_temp_c",
     "avg_outside_temp_c",
     "outside_temp_source",
+    "end_outside_temp_source",
     "start_plug_connected",
     "unplugged_minutes_before_start",
     "preconditioned",
