@@ -3,6 +3,7 @@
 from asyncio import Lock
 from datetime import date
 from math import isfinite
+import hashlib
 from pathlib import Path
 
 import voluptuous as vol
@@ -81,6 +82,60 @@ def _zone_name(hass: HomeAssistant, latitude, longitude) -> str | None:
         return None
     zone_state = async_active_zone(hass, lat, lon)
     return zone_state.name if zone_state is not None else None
+
+def _iso(value) -> str | None:
+    parsed = _timestamp(value)
+    return parsed.isoformat() if parsed else None
+
+
+def _charge_details(charge) -> dict:
+    """Fields for the expandable charge details in the panel."""
+    start = _timestamp(charge.start_time)
+    # FordPass may set the end to the plug-out time; the end of the energy
+    # transfer (completion) is the better "charging stopped" time.
+    completion = _timestamp(charge.completion_time)
+    end = _timestamp(charge.end_time)
+    stop = completion or end
+    if completion and end and completion > end:
+        stop = end
+    plugged_out = end if end and stop and (end - stop).total_seconds() >= 300 else None
+    address = charge.start_address
+    if isinstance(address, dict):
+        address = address.get("display_name") or format_address_short(address)
+    providers = []
+    for value in (
+        charge.charging_site_operator,
+        charge.charging_site_brand,
+        charge.charging_site_network,
+    ):
+        if value and value not in providers and value != charge.charging_site_name:
+            providers.append(value)
+    energy_charged = charge.energy_added_kwh
+    return {
+        "end_time": stop.isoformat() if stop else None,
+        "plug_out_time": plugged_out.isoformat() if plugged_out else None,
+        "duration_seconds": (
+            int((stop - start).total_seconds()) if start and stop else None
+        ),
+        "start_soc": charge.start_soc,
+        "end_soc": charge.end_soc,
+        "soc_added": (
+            round(charge.end_soc - charge.start_soc, 1)
+            if charge.start_soc is not None and charge.end_soc is not None
+            else None
+        ),
+        "charging_type": charge.charging_type,
+        "site_name": charge.charging_site_name,
+        "provider": " · ".join(providers) or None,
+        "address": address if isinstance(address, str) else None,
+        "energy_added_kwh": energy_charged,
+        "energy_source": charge.energy_source,
+        "energy_billed_kwh": charge.energy_billed_kwh,
+        "charging_loss_percent": charge.charging_loss_percent,
+        "price_per_kwh": charge.effective_price_per_kwh,
+        "power_energy_kwh": charge.power_energy_kwh,
+    }
+
 
 def _live_power(hass: HomeAssistant, coordinator) -> float | None:
     """Return the current charging power in kW, if the sensor exists."""
@@ -205,6 +260,7 @@ async def async_logbook(hass, connection, msg):
                 power_peak_kw=charge.power_peak_kw,
                 power_average_kw=charge.power_average_kw,
                 has_power_curve=bool(charge.power_sample_count),
+                **_charge_details(charge),
             )
 
         # A charge in progress is not in the history yet; show it live.
@@ -439,6 +495,19 @@ async def async_charge_power(hass, connection, msg):
     })
 
 
+def _script_version(script: Path) -> str:
+    """Cache key for the panel script: build plus a content hash.
+
+    Test and beta builds often keep the same BUILD while logbook.js changes;
+    the hash makes the browser load the new script without Ctrl+F5.
+    """
+    try:
+        digest = hashlib.sha256(script.read_bytes()).hexdigest()[:10]
+    except OSError:
+        return str(BUILD)
+    return f"{BUILD}-{digest}"
+
+
 async def async_register_logbook(hass: HomeAssistant) -> None:
     """Register the shared sidebar once for all configured vehicles."""
     domain_data = hass.data[DOMAIN]
@@ -457,13 +526,16 @@ async def async_register_logbook(hass: HomeAssistant) -> None:
             websocket_api.async_register_command(hass, async_charge_power)
             domain_data[_API_REGISTERED] = True
         if not domain_data.get("_logbook_panel_registered"):
+            script_version = await hass.async_add_executor_job(
+                _script_version, Path(__file__).parent / "frontend" / "logbook.js"
+            )
             await panel_custom.async_register_panel(
                 hass,
                 webcomponent_name="ford-triplog-logbook",
                 frontend_url_path=_PANEL_PATH,
                 sidebar_title="Triplog",
                 sidebar_icon="mdi:book-open-page-variant",
-                module_url=f"{_SCRIPT_PATH}?v={BUILD}",
+                module_url=f"{_SCRIPT_PATH}?v={script_version}",
                 require_admin=True,
                 trust_external=True,
             )
