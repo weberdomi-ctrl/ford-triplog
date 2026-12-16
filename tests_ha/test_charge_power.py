@@ -126,6 +126,23 @@ async def test_charging_curve_is_recorded_and_summarized(hass, car) -> None:
     from custom_components.ford_triplog.sensor import FordTriplogLastChargeSensor
     assert "power_curve" in FordTriplogLastChargeSensor._unrecorded_attributes
 
+    # Panel charge row: details for the expandable section.
+    from custom_components.ford_triplog.panel import async_logbook
+    connection = _Connection()
+    async_logbook(hass, connection, {
+        "id": 2, "type": "ford_triplog/logbook", "entry_id": entry.entry_id,
+        "date": charge["start_time"][:10],
+    })
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert connection.error is None, connection.error
+    rows = [r for r in connection.result["rows"] if r["type"] == "charge"]
+    assert len(rows) == 1, rows
+    row = rows[0]
+    assert (row["start_soc"], row["end_soc"], row["soc_added"]) == (25, 58, 33)
+    assert row["end_time"] and row["duration_seconds"] > 0
+    assert row["power_peak_kw"] == 10.2 and row["has_power_curve"] is True
+    assert "energy_source" in row and "provider" in row
+
     missing = await charge_power_ws(hass, entry.entry_id, "19990101T000000")
     assert missing.error and missing.error[0] == "not_found"
 

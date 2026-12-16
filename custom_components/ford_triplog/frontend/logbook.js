@@ -542,12 +542,14 @@ class FordTriplogLogbook extends HTMLElement {
     body.append(element("span", this.t("Charging", "Laden"), "label"));
     const meta = [
       row.location || row.detected_location,
+      this.socRange(row.start_soc, row.end_soc),
       this.measure(row.energy_kwh, "kWh"),
       this.money(row.cost_total, row.currency),
       row.power_peak_kw ? `${this.t("max.", "max.")} ${this.measure(row.power_peak_kw, "kW")}` : null,
     ].filter(Boolean).join(" · ");
     if (meta) body.append(element("span", meta, "meta"));
     if (row.note) body.append(element("span", row.note, "note"));
+    body.append(this.chargeDetails(row));
     if (row.has_power_curve && row.charge_id) body.append(this.chargeCurve(row));
     const actions = element("div", null, "actions");
     for (const receipt of row.receipts ?? []) {
@@ -560,6 +562,67 @@ class FordTriplogLogbook extends HTMLElement {
     actions.append(edit);
     body.append(actions);
     return body;
+  }
+
+  socRange(start, end) {
+    if (start == null || end == null) return null;
+    return `${this.number(Number(start), 0)} → ${this.number(Number(end), 0)} %`;
+  }
+
+  // Clock time; with the date when it is not the day of the reference time.
+  clockOn(value, reference) {
+    const day = (v) => new Intl.DateTimeFormat("en-CA", { timeZone: this._hass.config.time_zone }).format(new Date(v));
+    if (!reference || day(value) === day(reference)) return this.clock(value);
+    const date = new Intl.DateTimeFormat(this.lang, {
+      day: "2-digit", month: "2-digit", timeZone: this._hass.config.time_zone,
+    }).format(new Date(value));
+    return `${date} ${this.clock(value)}`;
+  }
+
+  chargeDetails(row) {
+    const details = element("details");
+    details.append(element("summary", this.t("Details", "Details")));
+    const fields = element("dl");
+    const types = { AC_BASIC: "AC", AC: "AC", DC_FAST: "DC", DC: "DC" };
+    const type = row.charging_type ? (types[row.charging_type] ?? row.charging_type) : null;
+    const sources = {
+      fordpass: "FordPass", ford_last_charge: "FordPass", charging_status: this.t("vehicle", "Fahrzeug"),
+      charger: this.t("charger", "Ladegerät"), soc_calculated: this.t("calculated from SOC", "aus SOC berechnet"),
+      external_meter: this.t("energy meter", "Zähler"), receipt: this.t("receipt", "Beleg"),
+    };
+    const energy = row.energy_added_kwh == null ? null : [
+      this.measure(row.energy_added_kwh, "kWh"),
+      row.energy_source ? `(${sources[row.energy_source] ?? row.energy_source})` : null,
+    ].filter(Boolean).join(" ");
+    const soc = row.start_soc != null && row.end_soc != null
+      ? `${this.socRange(row.start_soc, row.end_soc)} (+${this.number(Number(row.soc_added), 0)} %)`
+      : this.measure(row.start_soc ?? row.end_soc, "%", 0);
+    const power = [
+      row.power_peak_kw != null ? `${this.t("max.", "max.")} ${this.measure(row.power_peak_kw, "kW")}` : null,
+      row.power_average_kw != null ? `Ø ${this.measure(row.power_average_kw, "kW")}` : null,
+    ].filter(Boolean).join(" · ") || null;
+    for (const [label, value] of [
+      [this.t("Location", "Ort"), row.location || row.site_name || row.detected_location],
+      [this.t("Provider", "Anbieter"), row.provider],
+      [this.t("Address", "Adresse"), row.address],
+      [this.t("Start", "Start"), row.start_time ? this.clockOn(row.start_time) : null],
+      [this.t("Stop", "Ende"), row.end_time ? this.clockOn(row.end_time, row.start_time) : null],
+      [this.t("Unplugged", "Ausgesteckt"), row.plug_out_time ? this.clockOn(row.plug_out_time, row.start_time) : null],
+      [this.t("Charging time", "Ladedauer"), row.duration_seconds == null ? null : this.duration(row.duration_seconds)],
+      [this.t("Type", "Typ"), type],
+      [this.t("Battery", "Batterie"), soc],
+      [this.t("Energy", "Energie"), energy],
+      [this.t("Billed", "Verrechnet"), row.energy_billed_kwh != null && row.energy_billed_kwh !== row.energy_added_kwh
+        ? this.measure(row.energy_billed_kwh, "kWh") : null],
+      [this.t("Charging losses", "Ladeverluste"), row.charging_loss_percent != null ? this.measure(row.charging_loss_percent, "%") : null],
+      [this.t("Power", "Leistung"), power],
+      [this.t("Price", "Preis"), row.price_per_kwh != null ? `${this.money(row.price_per_kwh, row.currency)}/kWh` : null],
+      [this.t("Cost", "Kosten"), this.money(row.cost_total, row.currency)],
+    ]) {
+      if (value != null && value !== "") fields.append(element("dt", label), element("dd", value));
+    }
+    details.append(fields);
+    return details;
   }
 
   renderLiveCharge(row) {

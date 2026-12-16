@@ -82,6 +82,60 @@ def _zone_name(hass: HomeAssistant, latitude, longitude) -> str | None:
     zone_state = async_active_zone(hass, lat, lon)
     return zone_state.name if zone_state is not None else None
 
+def _iso(value) -> str | None:
+    parsed = _timestamp(value)
+    return parsed.isoformat() if parsed else None
+
+
+def _charge_details(charge) -> dict:
+    """Fields for the expandable charge details in the panel."""
+    start = _timestamp(charge.start_time)
+    # FordPass may set the end to the plug-out time; the end of the energy
+    # transfer (completion) is the better "charging stopped" time.
+    completion = _timestamp(charge.completion_time)
+    end = _timestamp(charge.end_time)
+    stop = completion or end
+    if completion and end and completion > end:
+        stop = end
+    plugged_out = end if end and stop and (end - stop).total_seconds() >= 300 else None
+    address = charge.start_address
+    if isinstance(address, dict):
+        address = address.get("display_name") or format_address_short(address)
+    providers = []
+    for value in (
+        charge.charging_site_operator,
+        charge.charging_site_brand,
+        charge.charging_site_network,
+    ):
+        if value and value not in providers and value != charge.charging_site_name:
+            providers.append(value)
+    energy_charged = charge.energy_added_kwh
+    return {
+        "end_time": stop.isoformat() if stop else None,
+        "plug_out_time": plugged_out.isoformat() if plugged_out else None,
+        "duration_seconds": (
+            int((stop - start).total_seconds()) if start and stop else None
+        ),
+        "start_soc": charge.start_soc,
+        "end_soc": charge.end_soc,
+        "soc_added": (
+            round(charge.end_soc - charge.start_soc, 1)
+            if charge.start_soc is not None and charge.end_soc is not None
+            else None
+        ),
+        "charging_type": charge.charging_type,
+        "site_name": charge.charging_site_name,
+        "provider": " · ".join(providers) or None,
+        "address": address if isinstance(address, str) else None,
+        "energy_added_kwh": energy_charged,
+        "energy_source": charge.energy_source,
+        "energy_billed_kwh": charge.energy_billed_kwh,
+        "charging_loss_percent": charge.charging_loss_percent,
+        "price_per_kwh": charge.effective_price_per_kwh,
+        "power_energy_kwh": charge.power_energy_kwh,
+    }
+
+
 def _live_power(hass: HomeAssistant, coordinator) -> float | None:
     """Return the current charging power in kW, if the sensor exists."""
     entity_id = getattr(coordinator, "charge_power_entity", None)
@@ -199,6 +253,7 @@ async def async_logbook(hass, connection, msg):
                 power_peak_kw=charge.power_peak_kw,
                 power_average_kw=charge.power_average_kw,
                 has_power_curve=bool(charge.power_sample_count),
+                **_charge_details(charge),
             )
 
         # A charge in progress is not in the history yet; show it live.
