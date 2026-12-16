@@ -655,6 +655,11 @@ class ChargeSessionMixin:
             self._schedule_charge_start_soc_recheck(
                 self.current_charge.charge_id
             )
+            # The power sensor may already report before charging starts.
+            if self.charge_power_entity:
+                self._record_charge_power(
+                    self.hass.states.get(self.charge_power_entity)
+                )
             self._schedule_coordinator_update(state)
 
     async def finish_charge(self):
@@ -822,6 +827,7 @@ class ChargeSessionMixin:
                 charge_obj.energy_billed_kwh,
             )
 
+            self._apply_charge_power_summary(charge_obj)
             await self._apply_home_charging_costs(charge_obj)
             self._apply_dynamic_meter_costs(charge_obj)
             charge_obj.finalize_costs()
@@ -837,6 +843,8 @@ class ChargeSessionMixin:
                     charge.get("charge_id"),
                 )
                 return
+
+            await self._async_complete_charge_power_curve(charge_obj)
 
             await self.history.refresh_statistics()
 
