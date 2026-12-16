@@ -33,6 +33,10 @@ CLIMATE_FIELDS = (
     "preconditioning_on_grid",
     "preconditioning_running_at_start",
     "preconditioning_remaining_minutes",
+    "outside_temp_change_c",
+    "start_elevation_m",
+    "end_elevation_m",
+    "elevation_change_m",
 )
 
 class Trip:
@@ -111,6 +115,14 @@ class Trip:
         temps = [t for t in (self.start_outside_temp_c, self.end_outside_temp_c) if t is not None]
         if temps:
             self.avg_outside_temp_c = round(sum(temps) / len(temps), 1)
+        if self.start_outside_temp_c is not None and self.end_outside_temp_c is not None:
+            self.outside_temp_change_c = round(
+                self.end_outside_temp_c - self.start_outside_temp_c, 1
+            )
+        if self.start_elevation_m is not None and self.end_elevation_m is not None:
+            self.elevation_change_m = round(
+                self.end_elevation_m - self.start_elevation_m
+            )
         if self.start_time and self.end_time:
             s=datetime.fromisoformat(self.start_time.replace("Z","+00:00"))
             e=datetime.fromisoformat(self.end_time.replace("Z","+00:00"))
