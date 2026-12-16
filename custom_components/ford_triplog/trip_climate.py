@@ -27,6 +27,8 @@ from homeassistant.util import dt as dt_util
 _LOGGER = logging.getLogger(__name__)
 
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+# Terrain height from the Copernicus DEM GLO-90 (90 m grid).
+OPEN_METEO_ELEVATION_URL = "https://api.open-meteo.com/v1/elevation"
 OPEN_METEO_TIMEOUT_SECONDS = 8
 
 # A finished preconditioning session still counts for the next trip when the
@@ -125,6 +127,56 @@ async def async_open_meteo_temperature(
                 return parse_open_meteo(await response.json(content_type=None))
     except Exception as err:  # noqa: BLE001 - network data is best-effort
         _LOGGER.debug("Open-Meteo lookup failed: %s", err)
+        return None
+
+
+def elevation_params(latitude: Any, longitude: Any) -> dict[str, str] | None:
+    """Request parameters for the terrain height.
+
+    Rounded to 3 decimals (about 100 m): finer than that adds nothing on a
+    90 m elevation grid, while 2 decimals (about 1 km, as for the
+    temperature) would shift the height by tens of metres in hilly terrain.
+    """
+    base = open_meteo_params(latitude, longitude)
+    if base is None:
+        return None
+    lat, lon = float(latitude), float(longitude)
+    return {"latitude": f"{lat:.3f}", "longitude": f"{lon:.3f}"}
+
+
+def parse_elevation(payload: Any) -> float | None:
+    if not isinstance(payload, dict):
+        return None
+    values = payload.get("elevation")
+    if not isinstance(values, list) or not values:
+        return None
+    try:
+        value = float(values[0])
+    except (TypeError, ValueError):
+        return None
+    if not isfinite(value) or not -500 <= value <= 9000:
+        return None
+    return round(value)
+
+
+async def async_open_meteo_elevation(
+    session: Any, latitude: Any, longitude: Any
+) -> float | None:
+    """Terrain height in metres at the vehicle position, or None."""
+    params = elevation_params(latitude, longitude)
+    if params is None or session is None:
+        return None
+    try:
+        async with asyncio.timeout(OPEN_METEO_TIMEOUT_SECONDS):
+            async with session.get(
+                OPEN_METEO_ELEVATION_URL, params=params
+            ) as response:
+                if response.status != 200:
+                    _LOGGER.debug("Open-Meteo elevation HTTP %s", response.status)
+                    return None
+                return parse_elevation(await response.json(content_type=None))
+    except Exception as err:  # noqa: BLE001 - network data is best-effort
+        _LOGGER.debug("Open-Meteo elevation lookup failed: %s", err)
         return None
 
 
@@ -271,16 +323,33 @@ class TripClimateTracker:
         value = self.temperature_c()
         return value, (self.temperature_entity if value is not None else None)
 
+    async def async_elevation(self, latitude: Any, longitude: Any) -> float | None:
+        """Terrain height via Open-Meteo (only when Open-Meteo is enabled)."""
+        if not self.use_open_meteo:
+            return None
+        return await async_open_meteo_elevation(self.session, latitude, longitude)
+
     async def async_start_snapshot(self, latitude: Any, longitude: Any) -> dict[str, Any]:
         result = self.start_snapshot()
-        value, source = await self.async_temperature(latitude, longitude)
+        (value, source), elevation = await asyncio.gather(
+            self.async_temperature(latitude, longitude),
+            self.async_elevation(latitude, longitude),
+        )
         result["start_outside_temp_c"] = value
         result["outside_temp_source"] = source
+        result["start_elevation_m"] = elevation
         return result
 
     async def async_end_snapshot(self, latitude: Any, longitude: Any) -> dict[str, Any]:
-        value, source = await self.async_temperature(latitude, longitude)
-        return {"end_outside_temp_c": value, "end_outside_temp_source": source}
+        (value, source), elevation = await asyncio.gather(
+            self.async_temperature(latitude, longitude),
+            self.async_elevation(latitude, longitude),
+        )
+        return {
+            "end_outside_temp_c": value,
+            "end_outside_temp_source": source,
+            "end_elevation_m": elevation,
+        }
 
     def start_snapshot(self) -> dict[str, Any]:
         """Climate context at ignition ON."""

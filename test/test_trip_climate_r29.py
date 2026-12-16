@@ -155,6 +155,32 @@ class OpenMeteoTests(unittest.TestCase):
         tracker.session = FakeSession(status=500)
         self.assertEqual(asyncio.run(tracker.async_temperature(47.18, 8.93)), (4.6, TEMP))
 
+    def test_elevation_params_and_parse(self):
+        params = climate.elevation_params(47.18234, 8.93311)
+        self.assertEqual(params, {"latitude": "47.182", "longitude": "8.933"})
+        self.assertIsNone(climate.elevation_params(0, 0))
+        self.assertEqual(climate.parse_elevation({"elevation": [431.6]}), 432)
+        self.assertIsNone(climate.parse_elevation({"elevation": []}))
+        self.assertIsNone(climate.parse_elevation({"elevation": ["nan"]}))
+        self.assertIsNone(climate.parse_elevation({"elevation": [12000]}))
+        self.assertIsNone(climate.parse_elevation(None))
+
+    def test_elevation_only_with_open_meteo(self):
+        hass = FakeHass()
+        session = FakeSession(payload={"elevation": [498.0]})
+        tracker = climate.TripClimateTracker(
+            hass, temperature_entity=None, use_open_meteo=False, session=session,
+            plug_entity=None, remote_start_status_entity=None,
+            remote_start_countdown_entity=None,
+        )
+        self.assertIsNone(asyncio.run(tracker.async_elevation(47.18, 8.93)))
+        self.assertEqual(session.calls, [])
+        tracker.use_open_meteo = True
+        self.assertEqual(asyncio.run(tracker.async_elevation(47.18, 8.93)), 498)
+        self.assertEqual(session.calls[0][0], climate.OPEN_METEO_ELEVATION_URL)
+        tracker.session = FakeSession(error=OSError("offline"))
+        self.assertIsNone(asyncio.run(tracker.async_elevation(47.18, 8.93)))
+
     def test_disabled_uses_entity_only(self):
         hass = FakeHass()
         hass.states.set(FakeState(TEMP, "4.6", {"unit_of_measurement": "°C"}))
