@@ -141,7 +141,6 @@ def _charge_details(charge) -> dict:
         "energy_billed_kwh": charge.energy_billed_kwh,
         "charging_loss_percent": charge.charging_loss_percent,
         "price_per_kwh": charge.effective_price_per_kwh,
-        "power_energy_kwh": charge.power_energy_kwh,
     }
 
 
@@ -247,7 +246,13 @@ async def async_logbook(hass, connection, msg):
                     "name": receipt.get("original_filename") or receipt.get("filename") or receipt["receipt_id"],
                 })
 
+        coordinator = runtime.get("coordinator")
+        database = getattr(getattr(coordinator, "storage", None), "database", None)
+        power_summaries = (
+            await database.load_charge_power_summaries() if database else {}
+        )
         for charge in await runtime["charge_manager"].async_get_charges():
+            power = power_summaries.get(charge.charge_id) or {}
             add_row(
                 "charge", charge.start_time,
                 charge_id=charge.charge_id,
@@ -259,9 +264,10 @@ async def async_logbook(hass, connection, msg):
                 if charge.energy_billed_kwh is not None else charge.energy_added_kwh,
                 cost_total=charge.cost_total,
                 currency=charge.currency,
-                power_peak_kw=charge.power_peak_kw,
-                power_average_kw=charge.power_average_kw,
-                has_power_curve=bool(charge.power_sample_count),
+                power_peak_kw=power.get("power_peak_kw"),
+                power_average_kw=power.get("power_average_kw"),
+                power_energy_kwh=power.get("power_energy_kwh"),
+                has_power_curve=bool(power.get("power_sample_count")),
                 **_charge_details(charge),
             )
 

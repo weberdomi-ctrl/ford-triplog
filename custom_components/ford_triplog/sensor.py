@@ -6735,6 +6735,7 @@ class FordTriplogLastChargeSensor(FordTriplogSensorBase):
         self._attributes: dict[str, Any] = {}
         self._power_curve_charge_id: str | None = None
         self._power_curve: list[list[Any]] | None = None
+        self._power_summary: dict[str, Any] = {}
 
     async def async_update(self) -> None:
         await super().async_update()
@@ -6744,9 +6745,10 @@ class FordTriplogLastChargeSensor(FordTriplogSensorBase):
         """Attach a reduced charging curve (max. 100 points) if recorded."""
 
         charge_id = self._attributes.get("charge_id")
-        if not charge_id or not self._attributes.get("power_sample_count"):
+        if not charge_id:
             self._power_curve_charge_id = None
             self._power_curve = None
+            self._power_summary = {}
             return
         # The coordinator proxy follows the selected vehicle.
         database = getattr(
@@ -6764,6 +6766,17 @@ class FordTriplogLastChargeSensor(FordTriplogSensorBase):
                 downsample_charge_power((curve or {}).get("samples") or [])
                 or None
             )
+            self._power_summary = {
+                key: (curve or {}).get(key)
+                for key in (
+                    "power_peak_kw",
+                    "power_average_kw",
+                    "power_energy_kwh",
+                    "power_sample_count",
+                )
+                if (curve or {}).get(key) is not None
+            }
+        self._attributes.update(self._power_summary)
         if self._power_curve:
             self._attributes["power_curve"] = self._power_curve
 
@@ -7039,10 +7052,6 @@ class FordTriplogLastChargeSensor(FordTriplogSensorBase):
             "trip_id": last_charge.get("trip_id"),
             "journey_id": last_charge.get("journey_id"),
             "charge_id": last_charge.get("charge_id"),
-            "power_peak_kw": last_charge.get("power_peak_kw"),
-            "power_average_kw": last_charge.get("power_average_kw"),
-            "power_energy_kwh": last_charge.get("power_energy_kwh"),
-            "power_sample_count": last_charge.get("power_sample_count") or None,
         }
 
         self._attributes = {
