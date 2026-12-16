@@ -120,7 +120,12 @@ def _charge_details(charge) -> dict:
             max(0, int((stop - start).total_seconds() - (charge.pause_duration_seconds or 0)))
             if start and stop else None
         ),
-        "resume_count": int(charge.charging_resume_count or 0),
+        # Every stop while plugged in is a pause; the last one (until
+        # unplugging) is still open and is not an interruption.
+        "resume_count": max(
+            0,
+            int(charge.pause_count or 0) - (1 if charge.pause_started_at else 0),
+        ),
         "start_soc": charge.start_soc,
         "end_soc": charge.end_soc,
         "soc_added": (

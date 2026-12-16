@@ -205,7 +205,10 @@ def test_charge_details_exclude_pauses() -> None:
         "end_time": "2026-12-16T11:28:15+01:00",
         "start_soc": 27, "end_soc": 80,
         "pause_duration_seconds": 12 * 3600 + 20 * 60,
-        "charging_resume_count": 1,
+        # Paused at 22:46 (resumed when preconditioning) and at 11:25 (open
+        # until unplugged).
+        "pause_count": 2,
+        "pause_started_at": "2026-12-16T11:25:59+01:00",
     })
     details = _charge_details(charge)
     # 16 h 30 min from start to last transfer, minus 12 h 20 min pause.
