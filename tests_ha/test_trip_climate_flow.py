@@ -85,6 +85,20 @@ async def test_open_meteo_temperature_and_elevation(hass, car, aioclient_mock) -
     assert trip["outside_temp_change_c"] == 2.5
     assert (trip["start_elevation_m"], trip["end_elevation_m"]) == (409, 420)
     assert trip["elevation_change_m"] == 11
+    # Stored in its own table, not in the trip JSON.
+    import sqlite3
+    db_path = runtime["coordinator"].storage.database.db_path
+    with sqlite3.connect(db_path) as db:
+        payload = db.execute("SELECT data FROM trips").fetchone()[0]
+        row = db.execute(
+            "SELECT start_outside_temp_c, end_elevation_m, preconditioned "
+            "FROM trip_climate"
+        ).fetchall()
+    assert "start_outside_temp_c" not in payload
+    assert "elevation" not in payload
+    # No remote-start sensor in this test: preconditioning unknown.
+    assert row == [(3.0, 420.0, None)]
+
     # Elevation is asked with ~100 m precision, temperature with ~1 km.
     elevation_calls = [c for c in aioclient_mock.mock_calls if "elevation" in str(c[1])]
     assert {str(c[1].query["latitude"]) for c in elevation_calls} == set(heights)
