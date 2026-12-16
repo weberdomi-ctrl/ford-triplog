@@ -100,11 +100,28 @@ async def test_charging_curve_is_recorded_and_summarized(hass, car) -> None:
     charges = await runtime["history"].get_all_charges()
     assert len(charges) == 1, charges
     charge = charges[0]
-    assert charge["power_peak_kw"] == 10.2
+    # The summary is not in the charge JSON but in charge_power_curves.
+    assert "power_peak_kw" not in charge
+    database = runtime["coordinator"].storage.database
+    summary = (await database.load_charge_power_summaries())[charge["charge_id"]]
+    assert summary["status"] == "completed"
+    assert summary["power_peak_kw"] == 10.2
     # 60' 10.1 + 60' 9.9 + 30' 10.2 = 25.1 kWh; the -0.2 start counts as 0.
-    assert charge["power_energy_kwh"] == pytest.approx(25.1, abs=0.05)
-    assert charge["power_average_kw"] == pytest.approx(10.04, abs=0.05)
-    assert charge["power_sample_count"] == 5
+    assert summary["power_energy_kwh"] == pytest.approx(25.1, abs=0.05)
+    assert summary["power_average_kw"] == pytest.approx(10.04, abs=0.05)
+    assert summary["power_sample_count"] == 5
+
+    # One row per sample through the view.
+    import sqlite3
+    with sqlite3.connect(database.db_path) as db:
+        samples = db.execute(
+            "SELECT sample_index, power_kw, soc FROM v_charge_power_samples "
+            "WHERE charge_id = ? ORDER BY sample_index", (charge["charge_id"],)
+        ).fetchall()
+        stored = db.execute("SELECT data FROM charge_power_curves").fetchone()[0]
+    assert [row[1] for row in samples] == [0.0, 10.1, 9.9, 10.2, 0.0]
+    assert samples[1] == (1, 10.1, 26)
+    assert "power_peak_kw" not in stored and "status" not in stored
 
     ws = await charge_power_ws(hass, entry.entry_id, charge["charge_id"])
     assert ws.error is None, ws.error
@@ -173,8 +190,9 @@ async def test_curve_survives_restart_during_charge(hass, car) -> None:
     await car.set(charging="COMPLETE")
     await car.wait(400)
     charges = await runtime["history"].get_all_charges()
-    assert [c["power_sample_count"] for c in charges] == [4]
-    assert charges[0]["power_peak_kw"] == 10.1
+    summaries = await coordinator.storage.database.load_charge_power_summaries()
+    assert summaries[charge_id]["power_sample_count"] == 4
+    assert summaries[charge_id]["power_peak_kw"] == 10.1
 
 
 async def test_no_power_sensor_no_curve(hass, car, monkeypatch) -> None:
@@ -189,8 +207,8 @@ async def test_no_power_sensor_no_curve(hass, car, monkeypatch) -> None:
     await car.set(charging="COMPLETE")
     await car.wait(400)
     charges = await runtime["history"].get_all_charges()
-    assert charges[0]["power_sample_count"] == 0
-    assert charges[0]["power_peak_kw"] is None
+    assert len(charges) == 1
+    assert await runtime["coordinator"].storage.database.load_charge_power_summaries() == {}
 
 
 def test_charge_details_exclude_pauses() -> None:

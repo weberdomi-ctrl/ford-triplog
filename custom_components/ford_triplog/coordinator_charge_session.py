@@ -827,7 +827,6 @@ class ChargeSessionMixin:
                 charge_obj.energy_billed_kwh,
             )
 
-            self._apply_charge_power_summary(charge_obj)
             await self._apply_home_charging_costs(charge_obj)
             self._apply_dynamic_meter_costs(charge_obj)
             charge_obj.finalize_costs()

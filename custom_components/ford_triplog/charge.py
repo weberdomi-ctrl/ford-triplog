@@ -105,12 +105,6 @@ class Charge:
         # Stable FordPass session ID from the charge log (energy transfer
         # log). Links this charge to exactly one FordPass dataset.
         self.fordpass_charge_id: str | None = None
-        # Summary of the recorded charging power curve (kW). The samples
-        # themselves live in the charge_power_curves table.
-        self.power_peak_kw: float | None = None
-        self.power_average_kw: float | None = None
-        self.power_energy_kwh: float | None = None
-        self.power_sample_count: int = 0
         self.last_charge_baseline_signature: str | None = None
         self.fordpass_pending: bool = False
         self.data_source: str = "local"
@@ -483,10 +477,6 @@ class Charge:
             "charging_site_distance_m": self.charging_site_distance_m,
             "fordpass_last_charge": self.fordpass_last_charge,
             "fordpass_charge_id": self.fordpass_charge_id,
-            "power_peak_kw": self.power_peak_kw,
-            "power_average_kw": self.power_average_kw,
-            "power_energy_kwh": self.power_energy_kwh,
-            "power_sample_count": self.power_sample_count,
             "last_charge_baseline_signature": (
                 self.last_charge_baseline_signature
             ),
@@ -668,13 +658,6 @@ class Charge:
 
         charge.fordpass_last_charge = data.get("fordpass_last_charge")
         charge.fordpass_charge_id = data.get("fordpass_charge_id")
-        charge.power_peak_kw = data.get("power_peak_kw")
-        charge.power_average_kw = data.get("power_average_kw")
-        charge.power_energy_kwh = data.get("power_energy_kwh")
-        try:
-            charge.power_sample_count = int(data.get("power_sample_count") or 0)
-        except (TypeError, ValueError):
-            charge.power_sample_count = 0
         charge.last_charge_baseline_signature = data.get(
             "last_charge_baseline_signature"
         )

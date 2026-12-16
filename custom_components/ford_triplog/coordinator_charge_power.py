@@ -7,7 +7,7 @@ a charge is open, every change of that sensor is recorded as one sample
 charges as well (the Home Assistant recorder purges its 5-minute statistics).
 
 At the end of a charge, the curve gives peak and average power and a separate
-energy estimate (power x time), stored as a summary on the charge.
+energy estimate (power x time), stored in columns of charge_power_curves.
 """
 
 from __future__ import annotations
@@ -315,27 +315,6 @@ class ChargePowerMixin:
     # Finish
     # ------------------------------------------------------------------
 
-    def _apply_charge_power_summary(self, charge: Charge) -> None:
-        """Store peak/average/energy of the recorded curve on the charge."""
-
-        if (
-            not self._charge_power_samples
-            or self._charge_power_charge_id != charge.charge_id
-        ):
-            return
-        summary = summarize_charge_power(self._charge_power_samples)
-        for key, value in summary.items():
-            setattr(charge, key, value)
-        _LOGGER.info(
-            "Charging power curve: charge=%s samples=%s peak=%s kW "
-            "average=%s kW energy=%s kWh",
-            charge.charge_id,
-            summary["power_sample_count"],
-            summary["power_peak_kw"],
-            summary["power_average_kw"],
-            summary["power_energy_kwh"],
-        )
-
     async def _async_complete_charge_power_curve(self, charge: Charge) -> None:
         """Save the final curve of an archived charge and reset."""
 
@@ -343,9 +322,21 @@ class ChargePowerMixin:
             self._charge_power_samples
             and self._charge_power_charge_id == charge.charge_id
         ):
+            # Summary in columns of charge_power_curves, not in the charge.
+            summary = summarize_charge_power(self._charge_power_samples)
             await self.storage.database.save_charge_power_curve(
                 charge.charge_id,
                 self._charge_power_payload(charge.charge_id, "completed"),
+                summary,
+            )
+            _LOGGER.info(
+                "Charging power curve: charge=%s samples=%s peak=%s kW "
+                "average=%s kW energy=%s kWh",
+                charge.charge_id,
+                summary["power_sample_count"],
+                summary["power_peak_kw"],
+                summary["power_average_kw"],
+                summary["power_energy_kwh"],
             )
         self._charge_power_charge_id = None
         self._charge_power_samples = []

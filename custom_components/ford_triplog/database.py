@@ -21,7 +21,18 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
+from . import trip_climate_storage
+
 _LOGGER = logging.getLogger(__name__)
+
+# Summary of a charging power curve, stored as columns of charge_power_curves.
+CHARGE_POWER_SUMMARY_COLUMNS: dict[str, str] = {
+    "status": "TEXT",
+    "power_peak_kw": "REAL",
+    "power_average_kw": "REAL",
+    "power_energy_kwh": "REAL",
+    "power_sample_count": "INTEGER",
+}
 
 
 class FordTriplogDatabase:
@@ -1178,6 +1189,36 @@ class FordTriplogDatabase:
                         )
                         """
                     )
+                    # Summary in columns; data keeps only the sample list.
+                    curve_columns = {
+                        row[1]
+                        for row in db.execute(
+                            "PRAGMA table_info(charge_power_curves)"
+                        )
+                    }
+                    for name, kind in CHARGE_POWER_SUMMARY_COLUMNS.items():
+                        if name not in curve_columns:
+                            db.execute(
+                                f"ALTER TABLE charge_power_curves "
+                                f"ADD COLUMN {name} {kind}"
+                            )
+                    # One row per sample, for analyses in SQL.
+                    db.execute("DROP VIEW IF EXISTS v_charge_power_samples")
+                    db.execute(
+                        """
+                        CREATE VIEW v_charge_power_samples AS
+                        SELECT
+                            c.vehicle_id,
+                            c.charge_id,
+                            c.status,
+                            CAST(p.key AS INTEGER) AS sample_index,
+                            json_extract(p.value, '$[0]') AS time,
+                            json_extract(p.value, '$[1]') AS power_kw,
+                            json_extract(p.value, '$[2]') AS soc
+                        FROM charge_power_curves AS c,
+                             json_each(c.data, '$.samples') AS p
+                        """
+                    )
                     db.execute(
                         """
                         CREATE TABLE IF NOT EXISTS migration_state (
@@ -1914,6 +1955,11 @@ class FordTriplogDatabase:
                         """
                     )
 
+                    # New features keep their values in own tables; the trip
+                    # climate moves out of the trips JSON once.
+                    trip_climate_storage.ensure_table(db)
+                    trip_climate_storage.migrate(db)
+
                     db.commit()
 
 
@@ -2187,6 +2233,12 @@ class FordTriplogDatabase:
                         value = _decode(payload)
                         if value is not None:
                             result["trips"][str(trip_id)] = value
+                    trip_climate_storage.attach(
+                        list(result["trips"].values()),
+                        trip_climate_storage.load(
+                            db, self.vehicle_id, list(result["trips"])
+                        ),
+                    )
 
                 if normalized_charge_ids:
                     placeholders = ",".join("?" for _ in normalized_charge_ids)
@@ -2409,24 +2461,43 @@ class FordTriplogDatabase:
         self,
         charge_id: str,
         data: dict[str, Any],
+        summary: dict[str, Any] | None = None,
     ) -> bool:
-        """Insert or replace the charging power curve of one charge."""
+        """Insert or replace the charging power curve of one charge.
+
+        ``data`` holds the sample list (JSON); status and summary values are
+        stored in their own columns.
+        """
 
         normalized_id = str(charge_id or "").strip()
         if not normalized_id:
             return False
-        payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        values = {name: None for name in CHARGE_POWER_SUMMARY_COLUMNS}
+        values.update(
+            {k: v for k, v in (summary or {}).items() if k in values}
+        )
+        payload_data = {
+            key: value for key, value in data.items() if key not in values
+        }
+        values["status"] = data.get("status") or values["status"]
+        payload = json.dumps(
+            payload_data, ensure_ascii=False, separators=(",", ":")
+        )
+        names = list(values)
 
         def _write() -> None:
             with sqlite3.connect(self.db_path) as db:
                 db.execute(
-                    """
-                    INSERT INTO charge_power_curves (vehicle_id, charge_id, data)
-                    VALUES (?, ?, ?)
+                    f"""
+                    INSERT INTO charge_power_curves
+                        (vehicle_id, charge_id, data, {", ".join(names)})
+                    VALUES (?, ?, ?, {", ".join("?" for _ in names)})
                     ON CONFLICT(vehicle_id, charge_id) DO UPDATE SET
-                        data = excluded.data
+                        data = excluded.data,
+                        {", ".join(f"{n} = excluded.{n}" for n in names)}
                     """,
-                    (self.vehicle_id, normalized_id, payload),
+                    (self.vehicle_id, normalized_id, payload,
+                     *(values[n] for n in names)),
                 )
                 db.commit()
 
@@ -2449,17 +2520,22 @@ class FordTriplogDatabase:
         if not normalized_id:
             return None
 
+        names = list(CHARGE_POWER_SUMMARY_COLUMNS)
+
         def _read() -> dict[str, Any] | None:
             with sqlite3.connect(self.db_path) as db:
                 row = db.execute(
-                    "SELECT data FROM charge_power_curves "
+                    f"SELECT data, {', '.join(names)} FROM charge_power_curves "
                     "WHERE vehicle_id = ? AND charge_id = ?",
                     (self.vehicle_id, normalized_id),
                 ).fetchone()
             if row is None:
                 return None
             data = json.loads(row[0])
-            return data if isinstance(data, dict) else None
+            if not isinstance(data, dict):
+                return None
+            data.update(dict(zip(names, row[1:])))
+            return data
 
         try:
             return await self.hass.async_add_executor_job(_read)
@@ -2468,6 +2544,27 @@ class FordTriplogDatabase:
                 "Unable to read charging power curve: %s", normalized_id
             )
             return None
+
+    async def load_charge_power_summaries(self) -> dict[str, dict[str, Any]]:
+        """Return charge_id -> summary columns (no samples) for the vehicle."""
+
+        names = list(CHARGE_POWER_SUMMARY_COLUMNS)
+
+        def _read() -> dict[str, dict[str, Any]]:
+            with sqlite3.connect(self.db_path) as db:
+                rows = db.execute(
+                    f"SELECT charge_id, {', '.join(names)} "
+                    "FROM charge_power_curves WHERE vehicle_id = ?",
+                    (self.vehicle_id,),
+                ).fetchall()
+            return {str(row[0]): dict(zip(names, row[1:])) for row in rows}
+
+        try:
+            return await self.hass.async_add_executor_job(_read)
+        except Exception:
+            _LOGGER.exception("Unable to read charging power summaries")
+            return {}
+
 
     async def load_route(
         self,
@@ -2598,8 +2695,9 @@ class FordTriplogDatabase:
             return False
 
         def _write() -> None:
+            trip_data, climate = trip_climate_storage.split(data)
             payload = json.dumps(
-                data,
+                trip_data,
                 ensure_ascii=False,
             )
 
@@ -2618,6 +2716,9 @@ class FordTriplogDatabase:
                         str(trip_id),
                         payload,
                     ),
+                )
+                trip_climate_storage.write(
+                    db, self.vehicle_id, str(trip_id), climate
                 )
                 db.commit()
 
@@ -2896,11 +2997,16 @@ class FordTriplogDatabase:
                     "SELECT data FROM trips WHERE vehicle_id = ? AND trip_id = ?",
                     (self.vehicle_id, normalized_id),
                 ).fetchone()
+                if row is None:
+                    return None
+                climate = trip_climate_storage.load(
+                    db, self.vehicle_id, [normalized_id]
+                )
 
-            if row is None:
-                return None
-
-            return json.loads(row[0])
+            trip = json.loads(row[0])
+            if isinstance(trip, dict):
+                trip_climate_storage.attach([trip], climate)
+            return trip
 
         try:
             return await self.hass.async_add_executor_job(
@@ -2931,6 +3037,7 @@ class FordTriplogDatabase:
                     """,
                     (self.vehicle_id,),
                 ).fetchall()
+                climate = trip_climate_storage.load(db, self.vehicle_id)
 
             trips: list[dict[str, Any]] = []
             for (payload,) in rows:
@@ -2942,6 +3049,7 @@ class FordTriplogDatabase:
                 if isinstance(data, dict):
                     trips.append(data)
 
+            trip_climate_storage.attach(trips, climate)
             return trips
 
         try:
