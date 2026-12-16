@@ -5,6 +5,7 @@ import pytest
 
 from custom_components.ford_triplog.coordinator_charge_power import (
     charge_power_value,
+    downsample_charge_power,
     summarize_charge_power,
 )
 
@@ -68,6 +69,14 @@ def test_power_value_and_summary() -> None:
     assert charge_power_value(S(state="9999", attributes={"unit_of_measurement": "kW"})) is None
 
     # 1 h at 10 kW, 30 min at 5 kW, then 0: 12.5 kWh over 1.5 h charging.
+    # Downsampling keeps the energy of the step function.
+    long = [[i * 60, 10.0 if i < 300 else 5.0, 20 + i / 10] for i in range(400)]
+    reduced = downsample_charge_power(long, 100)
+    assert len(reduced) == 100
+    assert summarize_charge_power(reduced)["power_energy_kwh"] == pytest.approx(
+        summarize_charge_power(long)["power_energy_kwh"], rel=0.01
+    )
+
     summary = summarize_charge_power([[0, 10.0, 25], [3600, 5.0, 60], [5400, 0.0, 80]])
     assert summary == {
         "power_peak_kw": 10.0,
@@ -102,6 +111,20 @@ async def test_charging_curve_is_recorded_and_summarized(hass, car) -> None:
     assert ws.result["status"] == "completed"
     assert [s[1] for s in ws.result["samples"]] == [0.0, 10.1, 9.9, 10.2, 0.0]
     assert ws.result["samples"][1][2] == 26
+
+    # Last charge sensor: summary plus a reduced curve, not recorded.
+    from homeassistant.helpers import entity_registry as er
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "sensor", "ford_triplog", "ford_triplog_last_charge"
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    state = hass.states.get(entity_id)
+    assert state is not None, entity_id
+    assert state.attributes["power_peak_kw"] == 10.2
+    assert state.attributes["power_sample_count"] == 5
+    assert [p[1] for p in state.attributes["power_curve"]] == [0.0, 10.1, 9.9, 10.2, 0.0]
+    from custom_components.ford_triplog.sensor import FordTriplogLastChargeSensor
+    assert "power_curve" in FordTriplogLastChargeSensor._unrecorded_attributes
 
     missing = await charge_power_ws(hass, entry.entry_id, "19990101T000000")
     assert missing.error and missing.error[0] == "not_found"

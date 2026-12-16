@@ -109,6 +109,61 @@ def summarize_charge_power(samples: list[list[Any]]) -> dict[str, Any]:
     }
 
 
+def downsample_charge_power(
+    samples: list[list[Any]], max_points: int = 100
+) -> list[list[Any]]:
+    """Reduce a curve to at most max_points for sensor attributes.
+
+    The power is a step function, so each output point holds the
+    time-weighted mean power of its interval (the energy stays the same) and
+    the last SOC seen up to that interval.
+    """
+
+    clean = sorted(
+        (
+            [int(sample[0]), float(sample[1]),
+             sample[2] if len(sample) > 2 else None]
+            for sample in samples
+            if isinstance(sample, (list, tuple)) and len(sample) >= 2
+            and sample[0] is not None and sample[1] is not None
+        ),
+        key=lambda item: item[0],
+    )
+    if len(clean) <= max_points or max_points < 3:
+        return clean
+
+    t0, t1 = clean[0][0], clean[-1][0]
+    buckets = max_points - 1
+    width = (t1 - t0) / buckets
+    result: list[list[Any]] = []
+    index = 0
+    soc = clean[0][2]
+    for bucket in range(buckets):
+        start = t0 + bucket * width
+        end = start + width
+        energy = 0.0
+        # Advance to the sample active at the start of the bucket.
+        while index + 1 < len(clean) and clean[index + 1][0] <= start:
+            index += 1
+            if clean[index][2] is not None:
+                soc = clean[index][2]
+        cursor = start
+        i = index
+        while cursor < end:
+            next_change = clean[i + 1][0] if i + 1 < len(clean) else t1
+            segment_end = min(end, max(next_change, cursor))
+            energy += clean[i][1] * (segment_end - cursor)
+            cursor = segment_end
+            if cursor >= end or i + 1 >= len(clean):
+                break
+            i += 1
+            if clean[i][2] is not None:
+                soc = clean[i][2]
+        result.append([int(start), round(energy / width, 2), soc])
+    result.append(list(clean[-1]))
+    return result
+
+
 class ChargePowerMixin:
     """Record the charging power curve of the open charge."""
 
