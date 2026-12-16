@@ -163,6 +163,7 @@ class SmartTripMixin:
                 self.route_tracker.get_recent_points(
                     end_state=parking_end_state,
                     end_time=self._normalized_datetime(parking_end_state.get("end_time")),
+                    trip_distance_km=self._route_distance_hint(parking_end_state),
                 )
                 if self.route_tracker is not None else []
             )

@@ -69,7 +69,10 @@ class TripEndMixin:
             # odometer lag and an accurate pre-OFF route point without waiting
             # for the 180s timeout or touching active trips.
             recent_route_points = (
-                self.route_tracker.get_recent_points(end_state=state, end_time=end_time)
+                self.route_tracker.get_recent_points(
+                    end_state=state, end_time=end_time,
+                    trip_distance_km=self._route_distance_hint(state),
+                )
                 if self.route_tracker is not None else []
             )
             self._stabilize_parked_position(
@@ -322,6 +325,15 @@ class TripEndMixin:
                 )
                 return None
 
+    def _route_distance_hint(self, state: dict[str, Any] | None) -> float | None:
+        """Odometer distance of the open or paused trip, for route checks."""
+        trip = self.current_trip or self.trip_pause_data
+        start = optional_float(getattr(trip, "start_odometer", None))
+        end = optional_float((state or {}).get("odometer"))
+        if start is None or end is None or end < start:
+            return None
+        return end - start
+
     async def _validate_trip_end_gps(
         self,
         end_state: dict[str, Any],
@@ -334,6 +346,7 @@ class TripEndMixin:
             route_point = self.route_tracker.get_last_point(
                 end_state=end_state,
                 end_time=self._normalized_datetime(end_state.get("end_time")),
+                trip_distance_km=self._route_distance_hint(end_state),
             )
 
         route_latitude = (
