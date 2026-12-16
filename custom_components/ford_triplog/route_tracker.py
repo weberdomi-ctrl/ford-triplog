@@ -480,10 +480,21 @@ class FordTriplogRouteTracker:
         return (timestamp if timestamp.tzinfo else timestamp.replace(tzinfo=timezone.utc)).timestamp()
 
     @staticmethod
-    def _select_tracker_candidate(candidates, start, end, priorities):
-        """Select the first moving trace compatible with both vehicle positions."""
+    def _select_tracker_candidate(
+        candidates, start, end, priorities, trip_distance_km=None,
+    ):
+        """Select the first moving trace compatible with both vehicle positions.
+
+        FordPass sometimes reports a stale position at ignition OFF (live
+        16.12.2026: the charger position 40 min old, 25 km from home). The
+        vehicle end then equals the start although the odometer moved. In
+        that case the end position cannot decide; a trace that starts at the
+        vehicle start and whose length matches the odometer distance is
+        accepted instead.
+        """
         start_time = FordTriplogRouteTracker._point_time(start)
         end_time = FordTriplogRouteTracker._point_time(end)
+        traces = []
         for entity_id in priorities:
             points = [
                 point for point in candidates.get(entity_id, [])
@@ -491,11 +502,36 @@ class FordTriplogRouteTracker:
             ]
             if len(points) < 2:
                 continue
-            if distance_m(start, points[0]) > 250 or distance_m(end, points[-1]) > 250:
+            if distance_m(start, points[0]) > 250:
                 continue
             if max(distance_m(points[0], point) for point in points[1:]) < 25:
                 continue
-            return entity_id, points
+            if distance_m(end, points[-1]) <= 250:
+                return entity_id, points
+            traces.append((entity_id, points))
+
+        distance = None
+        try:
+            distance = float(trip_distance_km) if trip_distance_km is not None else None
+        except (TypeError, ValueError):
+            distance = None
+        vehicle_end_stale = (
+            distance is not None
+            and distance >= 1.0
+            and distance_m(start, end) <= 250
+        )
+        if vehicle_end_stale:
+            for entity_id, points in traces:
+                length_km = sum(
+                    distance_m(a, b) for a, b in zip(points, points[1:])
+                ) / 1000.0
+                if 0.6 * distance <= length_km <= 1.4 * distance:
+                    _LOGGER.info(
+                        "Route Tracker: vehicle end GPS equals start although "
+                        "the odometer moved %.1f km; using %s (trace %.1f km)",
+                        distance, entity_id, length_km,
+                    )
+                    return entity_id, points
         return None, []
 
     async def async_finalize(
@@ -536,10 +572,15 @@ class FordTriplogRouteTracker:
             if start_point and end_point:
                 entity_id, selected = self._select_tracker_candidate(
                     self._tracker_candidates, start_point, end_point,
-                    self._source_entities(),
+                    self._source_entities(), trip_distance_km,
                 )
                 if entity_id:
-                    points = [start_point, *selected, end_point]
+                    # A stale vehicle end (equal to the start) is not part of
+                    # the drive; the trace ends where the phone ended.
+                    stale_end = distance_m(start_point, end_point) <= 250 and (
+                        distance_m(selected[-1], end_point) > 250
+                    )
+                    points = [start_point, *selected] + ([] if stale_end else [end_point])
             if entity_id is None:
                 source_type = ROUTE_SOURCE_VEHICLE_FALLBACK
             _LOGGER.info("Route Tracker selected %s for trip %s", entity_id or source_type, trip_id)
@@ -653,6 +694,15 @@ class FordTriplogRouteTracker:
                 matched_route=matched_route,
                 osrm_match_status=osrm_match_status,
                 osrm_match_reason=osrm_match_reason,
+                # Keep the phone traces when none was accepted, so a route
+                # can still be recovered or analysed later.
+                **(
+                    {"tracker_candidates": self._tracker_candidates}
+                    if self._uses_two_trackers()
+                    and source_type == ROUTE_SOURCE_VEHICLE_FALLBACK
+                    and self._tracker_candidates
+                    else {}
+                ),
             )
 
         self._cancel_debounce()
@@ -789,15 +839,20 @@ class FordTriplogRouteTracker:
 
     def get_last_point(
         self, *, end_state: dict[str, Any] | None = None, end_time: datetime | None = None,
+        trip_distance_km: float | None = None,
     ) -> dict[str, Any] | None:
         """Return the latest raw point eligible for this vehicle endpoint."""
-        points = self.get_recent_points(1, end_state=end_state, end_time=end_time)
+        points = self.get_recent_points(
+            1, end_state=end_state, end_time=end_time,
+            trip_distance_km=trip_distance_km,
+        )
         return points[0] if points else None
 
     def get_recent_points(
         self, limit: int = 8, *,
         end_state: dict[str, Any] | None = None,
         end_time: datetime | None = None,
+        trip_distance_km: float | None = None,
     ) -> list[dict[str, Any]]:
         """Return a bounded tail from one recorded source, never live phone GPS.
 
@@ -821,6 +876,7 @@ class FordTriplogRouteTracker:
             end = dict(latitude=latitude, longitude=longitude, timestamp=end_time.isoformat())
             _, points = self._select_tracker_candidate(
                 self._tracker_candidates, points[0], end, self._source_entities(),
+                trip_distance_km,
             )
         return [dict(point) for point in points[-min(limit, 8):]]
 

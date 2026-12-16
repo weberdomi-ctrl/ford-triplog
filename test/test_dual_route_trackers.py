@@ -18,7 +18,10 @@ tracker.body = [
         "get_last_point", "get_recent_points",
     }
 ]
-namespace = dict(Any=Any, datetime=datetime, timezone=timezone, distance_m=quality.distance_m)
+import logging
+
+namespace = dict(Any=Any, datetime=datetime, timezone=timezone, distance_m=quality.distance_m,
+                 _LOGGER=logging.getLogger("test"))
 exec(compile(ast.Module(body=[tracker], type_ignores=[]), str(source), "exec"), namespace)
 Tracker = namespace["FordTriplogRouteTracker"]
 select = Tracker._select_tracker_candidate
@@ -46,6 +49,28 @@ class DualRouteTrackerTests(TestCase):
         start, end = point(0, 8), point(10, 8)
         stationary = [point(1, 8), point(9, 8.0001), point(11, 8.10)]
         self.assertEqual(select({"a": stationary}, start, end, ["a", "b"]), (None, []))
+
+    def test_stale_vehicle_end_uses_trace_matching_odometer(self):
+        # Live 16.12.2026: FordPass reported the charger position at ignition
+        # OFF; the phone drove 34 km home. Without the odometer distance the
+        # trace is rejected, with it the phone trace is used.
+        start, stale_end = point(0, 8), point(30, 8)
+        home = [point(1, 8.001), point(15, 8.2), point(29, 8.45)]  # ~34 km
+        parked = [point(1, 8), point(29, 8.0001)]
+        self.assertEqual(select({"a": parked, "b": home}, start, stale_end, ["a", "b"]),
+                         (None, []))
+        self.assertEqual(select({"a": parked, "b": home}, start, stale_end, ["a", "b"], 34.0),
+                         ("b", home))
+
+    def test_stale_end_rejects_trace_with_wrong_length(self):
+        start, stale_end = point(0, 8), point(30, 8)
+        short = [point(1, 8.001), point(29, 8.05)]  # ~4 km, odometer says 34
+        self.assertEqual(select({"a": short}, start, stale_end, ["a"], 34.0), (None, []))
+
+    def test_round_trip_without_odometer_movement_keeps_strict_check(self):
+        start, end = point(0, 8), point(30, 8)
+        away = [point(1, 8.001), point(29, 8.3)]
+        self.assertEqual(select({"a": away}, start, end, ["a"], 0.4), (None, []))
 
     def test_parking_fallback_uses_only_the_matching_phone_pre_stop(self):
         tracker = Tracker()
