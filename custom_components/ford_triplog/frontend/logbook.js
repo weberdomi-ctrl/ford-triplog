@@ -608,7 +608,12 @@ class FordTriplogLogbook extends HTMLElement {
       [this.t("Start", "Start"), row.start_time ? this.clockOn(row.start_time) : null],
       [this.t("Stop", "Ende"), row.end_time ? this.clockOn(row.end_time, row.start_time) : null],
       [this.t("Unplugged", "Ausgesteckt"), row.plug_out_time ? this.clockOn(row.plug_out_time, row.start_time) : null],
-      [this.t("Charging time", "Ladedauer"), row.duration_seconds == null ? null : this.duration(row.duration_seconds)],
+      [this.t("Charging time", "Ladedauer"), row.duration_seconds == null ? null : [
+        this.duration(row.duration_seconds),
+        row.resume_count > 0
+          ? `(${row.resume_count} ${row.resume_count === 1 ? this.t("interruption", "Unterbruch") : this.t("interruptions", "Unterbrüche")})`
+          : null,
+      ].filter(Boolean).join(" ")],
       [this.t("Type", "Typ"), type],
       [this.t("Battery", "Batterie"), soc],
       [this.t("Energy", "Energie"), energy],
