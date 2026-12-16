@@ -114,9 +114,13 @@ def _charge_details(charge) -> dict:
     return {
         "end_time": stop.isoformat() if stop else None,
         "plug_out_time": plugged_out.isoformat() if plugged_out else None,
+        # Time with energy transfer: pauses (e.g. finished in the evening,
+        # topped up while preconditioning in the morning) do not count.
         "duration_seconds": (
-            int((stop - start).total_seconds()) if start and stop else None
+            max(0, int((stop - start).total_seconds() - (charge.pause_duration_seconds or 0)))
+            if start and stop else None
         ),
+        "resume_count": int(charge.charging_resume_count or 0),
         "start_soc": charge.start_soc,
         "end_soc": charge.end_soc,
         "soc_added": (

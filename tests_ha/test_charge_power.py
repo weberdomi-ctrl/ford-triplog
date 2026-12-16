@@ -191,3 +191,25 @@ async def test_no_power_sensor_no_curve(hass, car, monkeypatch) -> None:
     charges = await runtime["history"].get_all_charges()
     assert charges[0]["power_sample_count"] == 0
     assert charges[0]["power_peak_kw"] is None
+
+
+def test_charge_details_exclude_pauses() -> None:
+    """Evening charge, topped up while preconditioning next morning."""
+    from custom_components.ford_triplog.charge import Charge
+    from custom_components.ford_triplog.panel import _charge_details
+
+    charge = Charge.from_dict({
+        "charge_id": "20261215T185556",
+        "start_time": "2026-12-15T18:55:53+01:00",
+        "completion_time": "2026-12-16T11:25:59+01:00",
+        "end_time": "2026-12-16T11:28:15+01:00",
+        "start_soc": 27, "end_soc": 80,
+        "pause_duration_seconds": 12 * 3600 + 20 * 60,
+        "charging_resume_count": 1,
+    })
+    details = _charge_details(charge)
+    # 16 h 30 min from start to last transfer, minus 12 h 20 min pause.
+    assert details["duration_seconds"] == 16 * 3600 + 30 * 60 + 6 - (12 * 3600 + 20 * 60)
+    assert details["resume_count"] == 1
+    assert details["soc_added"] == 53
+    assert details["plug_out_time"] is None  # unplugged 2 min after stop
