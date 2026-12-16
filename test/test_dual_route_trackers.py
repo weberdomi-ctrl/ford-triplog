@@ -67,6 +67,27 @@ class DualRouteTrackerTests(TestCase):
         short = [point(1, 8.001), point(29, 8.05)]  # ~4 km, odometer says 34
         self.assertEqual(select({"a": short}, start, stale_end, ["a"], 34.0), (None, []))
 
+    def test_stale_start_and_end_use_only_trace_matching_odometer(self):
+        # FordPass stuck at the charger: start and end both there, the
+        # Pixel drove 34 km elsewhere, the other phone stayed at home.
+        stale = point(0, 7.5)
+        stale_end = point(30, 7.5)
+        pixel = [point(1, 8.0), point(15, 8.2), point(29, 8.45)]
+        home = [point(1, 9.0), point(29, 9.0001)]
+        self.assertEqual(
+            select({"a": home, "b": pixel}, stale, stale_end, ["a", "b"], 34.0),
+            ("b", pixel),
+        )
+
+    def test_two_matching_traces_are_ambiguous(self):
+        stale, stale_end = point(0, 7.5), point(30, 7.5)
+        one = [point(1, 8.0), point(29, 8.45)]
+        two = [point(1, 9.0), point(29, 9.45)]
+        self.assertEqual(
+            select({"a": one, "b": two}, stale, stale_end, ["a", "b"], 34.0),
+            (None, []),
+        )
+
     def test_round_trip_without_odometer_movement_keeps_strict_check(self):
         start, end = point(0, 8), point(30, 8)
         away = [point(1, 8.001), point(29, 8.3)]

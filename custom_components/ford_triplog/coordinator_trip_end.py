@@ -325,6 +325,27 @@ class TripEndMixin:
                 )
                 return None
 
+    async def _apply_trace_start_correction(self, trip) -> None:
+        """Use the phone trace start when the vehicle start was stale."""
+        correction = getattr(self.route_tracker, "trace_start_correction", None)
+        if not correction or trip is None:
+            return
+        latitude = optional_float(correction.get("latitude"))
+        longitude = optional_float(correction.get("longitude"))
+        if latitude is None or longitude is None:
+            return
+        previous = (trip.start_latitude, trip.start_longitude)
+        trip.start_latitude = latitude
+        trip.start_longitude = longitude
+        trip.start_address = await self._get_address(
+            {"latitude": latitude, "longitude": longitude}
+        )
+        _LOGGER.info(
+            "Trip start corrected from phone trace: %s -> (%s, %s)",
+            previous, latitude, longitude,
+        )
+        self.route_tracker.trace_start_correction = None
+
     def _route_distance_hint(self, state: dict[str, Any] | None) -> float | None:
         """Odometer distance of the open or paused trip, for route checks."""
         trip = self.current_trip or self.trip_pause_data
