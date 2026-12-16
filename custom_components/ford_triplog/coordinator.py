@@ -304,6 +304,10 @@ class FordTriplogCoordinator(
         # still archiving the previous trip. Do not drop that new start.
         self._smart_trip_finalizing = False
         self._trip_start_deferred = False
+        # Ignition ON while plugged in (heating at a charger) is no trip; the
+        # trip starts when the cable is removed or the vehicle moves.
+        self._trip_start_waiting_for_unplug = False
+        self._trip_start_waiting_odometer: float | None = None
         self._charge_start_soc_task: asyncio.Task | None = None
 
         # Coalesce rapid coordinator publishes. FordPass/Home Assistant can
@@ -1008,6 +1012,11 @@ class FordTriplogCoordinator(
         if trip_started:
             await self.start_trip()
         elif trip_stopped:
+            if self._trip_start_waiting_for_unplug:
+                _LOGGER.info(
+                    "Ignition OFF while plugged in; no trip was started"
+                )
+                self._clear_trip_start_waiting_for_unplug()
             await self.finish_trip()
 
         # Charge handling. Without an auto-detected plug sensor (for example
@@ -1057,7 +1066,55 @@ class FordTriplogCoordinator(
                     "Charging stopped with unknown plug status; keeping charge open"
                 )
 
+        # A trip deferred because the vehicle was plugged in starts once the
+        # cable is removed (or, as a safeguard against a stuck plug sensor,
+        # the odometer moves) while the ignition is still ON.
+        if (
+            self._trip_start_waiting_for_unplug
+            and self.last_ignition
+            and self.current_trip is None
+        ):
+            reason = self._trip_start_unplug_reason(self.vehicle_state)
+            if reason:
+                _LOGGER.info(
+                    "Starting trip deferred while plugged in: %s", reason
+                )
+                self._clear_trip_start_waiting_for_unplug()
+                # The vehicle moves: a stuck plug sensor must not hold it back.
+                await self.start_trip(ignore_plug=True)
+
         self._schedule_coordinator_update(self.vehicle_state)
+
+    def _vehicle_plugged_in(self) -> bool:
+        """True while the cable is connected or energy is transferred.
+
+        Reads the current states, not the last transitions: right after a
+        restart no plug or charging event has been seen yet.
+        """
+        state = self._read_vehicle_state()
+        if self.plug_entity:
+            plugged = self._normalize_plug_connected(state.get(CONF_PLUG_STATUS))
+            if plugged is None:
+                plugged = self.last_plug_connected
+            if plugged is True:
+                return True
+        charging = str(state.get("charging") or "").strip().upper()
+        return charging == "IN_PROGRESS" or (
+            charging in ("", "UNKNOWN", "UNAVAILABLE") and self.last_charging is True
+        )
+
+    def _clear_trip_start_waiting_for_unplug(self) -> None:
+        self._trip_start_waiting_for_unplug = False
+        self._trip_start_waiting_odometer = None
+
+    def _trip_start_unplug_reason(self, state: dict) -> str | None:
+        if not self._vehicle_plugged_in():
+            return "unplugged" if self.plug_entity else "charging stopped"
+        odometer = optional_float((state or {}).get("odometer"))
+        start = self._trip_start_waiting_odometer
+        if odometer is not None and start is not None and odometer > start:
+            return f"odometer moved {start} -> {odometer}"
+        return None
 
     async def _wait_for_stable_vehicle_state(
         self,
