@@ -56,7 +56,11 @@ def _valid_coordinate(point: dict[str, Any]) -> bool:
 
 
 def normalize_tracker_attributes(attributes: dict[str, Any]) -> dict[str, float]:
-    """Copy optional Companion App metadata; m/s, metres, degrees."""
+    """Copy optional Companion App metadata; m/s, metres, degrees.
+
+    The values are stored with each route point (JSON list in routes.data,
+    a measurement series), including altitude for an elevation profile.
+    """
     result: dict[str, float] = {}
     accuracy = numeric(attributes.get('gps_accuracy'))
     # Zero is frequently an unavailable fix, NOT zero-metre precision.
@@ -70,6 +74,15 @@ def normalize_tracker_attributes(attributes: dict[str, Any]) -> dict[str, float]
     course = numeric(attributes.get('course'))
     if course is not None and 0 <= course <= 360:
         result['course'] = course
+    # Height above sea level for an elevation profile of the route. Phones
+    # report 0 m vertical accuracy when the value is unknown; the FordPass
+    # tracker reports Altitude 0, which is never used (lower-case key only).
+    altitude = numeric(attributes.get('altitude'))
+    if altitude is not None and -500 <= altitude <= 9000:
+        result['altitude'] = altitude
+        vertical = numeric(attributes.get('vertical_accuracy'))
+        if vertical is not None and vertical > 0:
+            result['vertical_accuracy'] = vertical
     return result
 
 
