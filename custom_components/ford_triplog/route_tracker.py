@@ -62,6 +62,9 @@ ABRP_DEBOUNCE_SECONDS = 0.75
 ABRP_MAX_PAIR_DELTA_SECONDS = 2.0
 ROUTE_PERSIST_INTERVAL_SECONDS = 60.0
 ROUTE_SOURCE_VEHICLE_FALLBACK = "vehicle_gps_fallback"
+# The trip start is corrected from a phone trace only if the phone had a fix
+# within this time after the start.
+TRACE_START_MAX_DELAY_SECONDS = 120
 
 
 class FordTriplogRouteTracker:
@@ -481,6 +484,30 @@ class FordTriplogRouteTracker:
         return (timestamp if timestamp.tzinfo else timestamp.replace(tzinfo=timezone.utc)).timestamp()
 
     @staticmethod
+    def _route_points_for_trace(start_point, end_point, selected):
+        """Route points and an optional start correction for a chosen trace.
+
+        Vehicle positions that do not match the trace are stale and left
+        out; the trace start then replaces the trip start. A phone that got
+        its first fix only minutes after the start (live 17.12.2026: 2 km
+        later) says nothing about the start, so the vehicle start is kept.
+        """
+        start_matches = distance_m(start_point, selected[0]) <= 250
+        end_matches = distance_m(end_point, selected[-1]) <= 250
+        trace_late = (
+            FordTriplogRouteTracker._point_time(selected[0])
+            - FordTriplogRouteTracker._point_time(start_point)
+            > TRACE_START_MAX_DELAY_SECONDS
+        )
+        keep_start = start_matches or trace_late
+        points = (
+            ([start_point] if keep_start else [])
+            + list(selected)
+            + ([end_point] if end_matches else [])
+        )
+        return points, (None if keep_start else dict(selected[0]))
+
+    @staticmethod
     def _select_tracker_candidate(
         candidates, start, end, priorities, trip_distance_km=None,
     ):
@@ -598,15 +625,9 @@ class FordTriplogRouteTracker:
                 if entity_id:
                     # Vehicle positions that do not match the trace are stale
                     # and not part of the drive; the trace decides.
-                    start_matches = distance_m(start_point, selected[0]) <= 250
-                    end_matches = distance_m(end_point, selected[-1]) <= 250
-                    points = (
-                        ([start_point] if start_matches else [])
-                        + list(selected)
-                        + ([end_point] if end_matches else [])
+                    points, self.trace_start_correction = (
+                        self._route_points_for_trace(start_point, end_point, selected)
                     )
-                    if not start_matches:
-                        self.trace_start_correction = dict(selected[0])
             if entity_id is None:
                 source_type = ROUTE_SOURCE_VEHICLE_FALLBACK
             _LOGGER.info("Route Tracker selected %s for trip %s", entity_id or source_type, trip_id)

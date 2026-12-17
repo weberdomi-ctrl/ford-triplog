@@ -15,16 +15,18 @@ tracker.body = [
     node for node in tracker.body
     if getattr(node, "name", None) in {
         "_point_time", "_select_tracker_candidate", "_coordinate_from_point",
+        "_route_points_for_trace",
         "get_last_point", "get_recent_points",
     }
 ]
 import logging
 
-namespace = dict(Any=Any, datetime=datetime, timezone=timezone, distance_m=quality.distance_m,
+namespace = dict(TRACE_START_MAX_DELAY_SECONDS=120, Any=Any, datetime=datetime, timezone=timezone, distance_m=quality.distance_m,
                  _LOGGER=logging.getLogger("test"))
 exec(compile(ast.Module(body=[tracker], type_ignores=[]), str(source), "exec"), namespace)
 Tracker = namespace["FordTriplogRouteTracker"]
 select = Tracker._select_tracker_candidate
+route_points = Tracker._route_points_for_trace
 
 
 def point(minute, longitude):
@@ -87,6 +89,22 @@ class DualRouteTrackerTests(TestCase):
             select({"a": one, "b": two}, stale, stale_end, ["a", "b"], 34.0),
             (None, []),
         )
+
+    def test_stale_start_is_corrected_from_a_trace_covering_the_start(self):
+        stale, stale_end = point(0, 7.5), point(30, 7.5)
+        pixel = [point(1, 8.0), point(29, 8.45)]
+        points, correction = route_points(stale, stale_end, pixel)
+        self.assertEqual(points, pixel)
+        self.assertEqual(correction, pixel[0])
+
+    def test_late_phone_fix_keeps_the_vehicle_start(self):
+        # Live 17.12.2026: start at home was right; the Pixel's first fix came
+        # 2 km later and must not move the trip start.
+        home, stale_end = point(0, 8.0), point(40, 8.0)
+        pixel = [point(4, 8.03), point(39, 8.6)]
+        points, correction = route_points(home, stale_end, pixel)
+        self.assertIsNone(correction)
+        self.assertEqual(points, [home, *pixel])
 
     def test_round_trip_without_odometer_movement_keeps_strict_check(self):
         start, end = point(0, 8), point(30, 8)
