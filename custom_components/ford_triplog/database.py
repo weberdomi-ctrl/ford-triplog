@@ -2430,6 +2430,28 @@ class FordTriplogDatabase:
             )
             return None
 
+    async def delete_route(self, trip_id: str) -> bool:
+        """Delete the stored route of one trip (e.g. a discarded idle trip)."""
+
+        normalized_id = str(trip_id or "").strip()
+        if not normalized_id:
+            return False
+
+        def _write() -> None:
+            with sqlite3.connect(self.db_path) as db:
+                db.execute(
+                    "DELETE FROM routes WHERE vehicle_id = ? AND trip_id = ?",
+                    (self.vehicle_id, normalized_id),
+                )
+                db.commit()
+
+        try:
+            await self.hass.async_add_executor_job(_write)
+            return True
+        except Exception:
+            _LOGGER.exception("Unable to delete route: %s", normalized_id)
+            return False
+
     async def load_last_route(self) -> dict[str, Any] | None:
         """Load the newest valid completed route, skipping malformed JSON."""
 

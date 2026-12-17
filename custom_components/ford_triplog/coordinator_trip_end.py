@@ -13,6 +13,10 @@ from .utils import optional_float
 from .route_quality import numeric as gps_numeric
 
 # Log under the coordinator logger so log output stays unchanged.
+# An ignition cycle with 0 km shorter than this is not stored as a trip.
+IDLE_TRIP_MAX_SECONDS = 300
+IDLE_TRIP_MAX_MOVEMENT_M = 250
+
 _LOGGER = logging.getLogger(f"{__package__}.coordinator")
 
 TRIP_END_ODOMETER_TIMEOUT = 30
@@ -127,6 +131,55 @@ class TripEndMixin:
         finally:
             self._trip_finishing = False
 
+    async def _async_discard_idle_trip(self, trip: dict[str, Any]) -> bool:
+        """Drop an ignition cycle without driving (live 17.12.2026).
+
+        Ignition ON for a minute to fetch something from the car, while
+        preheating, is no trip: 0 km and under IDLE_TRIP_MAX_SECONDS. The
+        odometer has 1 km steps, so the stored route decides as well: a
+        phone trace that moved more than IDLE_TRIP_MAX_MOVEMENT_M keeps the
+        trip.
+        """
+        distance = optional_float(trip.get("distance_km"))
+        duration = optional_float(trip.get("duration_seconds"))
+        if distance is None or duration is None:
+            return False
+        if distance > 0 or duration >= IDLE_TRIP_MAX_SECONDS:
+            return False
+
+        trip_id = str(trip.get("trip_id") or "")
+        database = getattr(self.storage, "database", None)
+        route = (
+            await database.load_route(trip_id)
+            if database is not None and trip_id
+            else None
+        )
+        points = [
+            point for point in (route or {}).get("points") or []
+            if isinstance(point, dict)
+            and optional_float(point.get("latitude")) is not None
+            and optional_float(point.get("longitude")) is not None
+        ]
+        if len(points) > 1:
+            first = points[0]
+            moved = max(
+                self._distance_meters(
+                    float(first["latitude"]), float(first["longitude"]),
+                    float(point["latitude"]), float(point["longitude"]),
+                )
+                for point in points[1:]
+            )
+            if moved > IDLE_TRIP_MAX_MOVEMENT_M:
+                return False
+
+        if database is not None and trip_id:
+            await database.delete_route(trip_id)
+        _LOGGER.info(
+            "Discarded trip %s without driving: %.0f km, %.0f s",
+            trip_id, distance, duration,
+        )
+        return True
+
     async def _finalize_trip(self, state):
         """Finalize and save trip."""
 
@@ -135,6 +188,9 @@ class TripEndMixin:
 
         trip_obj = self.current_trip
         trip = trip_obj.to_dict()
+
+        if await self._async_discard_idle_trip(trip):
+            return
 
         # Net battery-energy calculation. A negative value is intentional:
         # the trip ended with more SOC than it started with, so recuperation
