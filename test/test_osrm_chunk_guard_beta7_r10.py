@@ -262,3 +262,59 @@ class StoredGeometryRegressionTests(TestCase):
 if __name__ == "__main__":
     import unittest
     unittest.main()
+
+
+class PartialSectionTests(IsolatedAsyncioTestCase):
+    """Live 18.12.2026: 5 of 6 chunks at 0.98, the last at 0.18."""
+
+    @staticmethod
+    def phone_points(count=200):
+        base = datetime(2026, 12, 18, 6, 16, tzinfo=timezone.utc)
+        return [
+            {
+                "latitude": 47.2356 - i * 0.0002,
+                "longitude": 8.6355 - i * 0.0006,
+                "gps_accuracy": 5,
+                "speed": 15,
+                "timestamp": (base + timedelta(seconds=3 * i)).isoformat(),
+            }
+            for i in range(count)
+        ]
+
+    async def test_one_bad_piece_keeps_the_good_road_geometry(self):
+        points = self.phone_points()  # pieces 0-89, 89-178, 178-199
+
+        async def match(section):
+            if len(section) > matching.OSRM_SECTION_PIECE_POINTS:
+                raise FakeOSRMResponseError("OSRM chunk 6/6 low confidence: 0.17")
+            bad = section[0] is points[(len(points) - 1) // 89 * 89]
+            coords = [[p["longitude"], p["latitude"]] for p in section]
+            return types.SimpleNamespace(
+                geometry={"type": "LineString", "coordinates": coords},
+                distance_m=quality.segment_length_m(section),
+                duration_s=3.0 * len(section),
+                confidence=0.17 if bad else 0.98,
+                matched_tracepoints=len(section),
+                unmatched_tracepoints=0,
+                tracepoint_matched=tuple(True for _ in section),
+            )
+
+        client = types.SimpleNamespace(async_match=AsyncMock(side_effect=match))
+        result = await matching.verified_osrm_match(
+            client, points, url="http://osrm", radius=25
+        )
+        self.assertEqual(result["geometry"]["type"], "MultiLineString")
+        self.assertEqual(result["geometry_segment_sources"], ["osrm", "osrm", "raw"])
+        self.assertEqual(result["coverage_status"], "partial")
+        self.assertEqual(result["matched_segments"], 2)
+        self.assertAlmostEqual(result["confidence"], 0.98)
+
+    async def test_all_pieces_bad_still_rejected(self):
+        points = self.phone_points()
+
+        async def match(section):
+            raise FakeOSRMResponseError("low confidence")
+
+        client = types.SimpleNamespace(async_match=AsyncMock(side_effect=match))
+        with self.assertRaisesRegex(matching.RouteMatchRejected, "no_credible_osrm_segment"):
+            await matching.verified_osrm_match(client, points, url="x", radius=25)
