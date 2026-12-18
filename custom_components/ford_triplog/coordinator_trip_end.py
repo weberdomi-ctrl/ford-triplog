@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import asyncio
+from datetime import datetime
 from typing import Any
 from homeassistant.util import dt as dt_util
 from .utils import optional_float
@@ -19,6 +20,14 @@ TRIP_END_ODOMETER_TIMEOUT = 30
 GPS_UPDATE_TIMEOUT = 60
 TRIP_END_GPS_MAX_DISTANCE_METERS = 250
 TRIP_END_ROUTE_MAX_AGE_SECONDS = 20
+# When no vehicle GPS confirms the trip end, the last phone trace point may be
+# this old (the phone loses the fix in a garage, the app reports slowly when
+# parking) and must lie this far from the trip start (phone really moved).
+TRIP_END_TRACE_MAX_AGE_SECONDS = 300
+TRIP_END_TRACE_MIN_START_DISTANCE_METERS = 200
+# A vehicle fix published after ignition OFF still marks the parking spot
+# while the odometer has not changed.
+TRIP_END_VEHICLE_MAX_LATE_SECONDS = 900
 
 
 class TripEndMixin:
@@ -355,6 +364,53 @@ class TripEndMixin:
             return None
         return end - start
 
+    @staticmethod
+    def _same_odometer(
+        end_state: dict[str, Any], state: dict[str, Any] | None,
+    ) -> bool:
+        """Both states report the same, known odometer value."""
+        if not isinstance(state, dict):
+            return False
+        end_odometer = optional_float(end_state.get("odometer"))
+        odometer = optional_float(state.get("odometer"))
+        return (
+            end_odometer is not None
+            and odometer is not None
+            and abs(end_odometer - odometer) < 0.5
+        )
+
+    def _trace_trip_end(
+        self, route_point: dict[str, Any] | None, stop_at: datetime | None,
+    ) -> dict[str, Any] | None:
+        """Last phone trace point usable as trip end, or None."""
+        if not isinstance(route_point, dict) or stop_at is None:
+            return None
+        latitude = optional_float(route_point.get("latitude"))
+        longitude = optional_float(route_point.get("longitude"))
+        point_time = dt_util.parse_datetime(str(route_point.get("timestamp") or ""))
+        if latitude is None or longitude is None or point_time is None:
+            return None
+        if point_time.tzinfo is None:
+            point_time = point_time.replace(tzinfo=dt_util.UTC)
+        age = (stop_at - point_time).total_seconds()
+        if age < -5 or age > TRIP_END_TRACE_MAX_AGE_SECONDS:
+            return None
+        if "gps_accuracy" in route_point:
+            accuracy = gps_numeric(route_point.get("gps_accuracy"))
+            if accuracy is None or accuracy <= 0 or accuracy > 35:
+                return None
+        trip = self.current_trip
+        start_latitude = optional_float(getattr(trip, "start_latitude", None))
+        start_longitude = optional_float(getattr(trip, "start_longitude", None))
+        if start_latitude is None or start_longitude is None:
+            return None
+        # A phone that stayed behind ends where the trip started.
+        if self._distance_meters(
+            start_latitude, start_longitude, latitude, longitude,
+        ) < TRIP_END_TRACE_MIN_START_DISTANCE_METERS:
+            return None
+        return {**route_point, "latitude": latitude, "longitude": longitude}
+
     async def _validate_trip_end_gps(
         self,
         end_state: dict[str, Any],
@@ -446,7 +502,17 @@ class TripEndMixin:
                 (stop_at - vehicle_time).total_seconds()
                 if vehicle_time is not None else float("inf")
             )
-            if not (-60 <= vehicle_age <= 180):
+            late_but_parked = (
+                -TRIP_END_VEHICLE_MAX_LATE_SECONDS <= vehicle_age < -60
+                and self._same_odometer(end_state, fresh_gps_state)
+            )
+            if late_but_parked:
+                _LOGGER.info(
+                    "Trip-end vehicle GPS arrived %.0fs after ignition OFF; "
+                    "odometer unchanged, using it as parking position",
+                    -vehicle_age,
+                )
+            elif not (-60 <= vehicle_age <= 180):
                 vehicle_valid = False
                 _LOGGER.info(
                     "Trip-end vehicle GPS is stale/unconfirmed: age=%.0fs",
@@ -605,6 +671,25 @@ class TripEndMixin:
                 "Trip-end GPS selection: route tracker GPS unavailable; "
                 "using vehicle GPS (%s)",
                 vehicle_timestamp,
+            )
+            return end_state
+
+        # No confirmed vehicle fix and no phone point right at ignition OFF:
+        # the vehicle snapshot is the last Ford position, which can be stale
+        # (FordPass sometimes reports the previous parking spot). The end of
+        # the recorded phone trace is then the better trip end.
+        trace_end = self._trace_trip_end(route_point, stop_at)
+        if trace_end is not None:
+            previous = (end_state.get("latitude"), end_state.get("longitude"))
+            end_state["latitude"] = trace_end["latitude"]
+            end_state["longitude"] = trace_end["longitude"]
+            end_state["gps_updated_at"] = trace_end.get("timestamp")
+            end_state["address"] = await self._get_address(end_state)
+            _LOGGER.info(
+                "Trip end corrected from phone trace: %s -> (%s, %s), "
+                "trace point %s",
+                previous, trace_end["latitude"], trace_end["longitude"],
+                trace_end.get("timestamp"),
             )
             return end_state
 
