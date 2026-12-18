@@ -70,3 +70,41 @@ class ElevationProfileTests(TestCase):
     def test_long_trip_is_downsampled(self):
         result = profile.build_profile([route([430.0 + (i % 50) for i in range(2000)])])
         self.assertLessEqual(len(result["points"]), profile.MAX_PROFILE_POINTS + 1)
+
+
+class DatumOffsetTests(TestCase):
+    """Android altitude is above the ellipsoid (~48 m in Switzerland)."""
+
+    def test_anchors_shift_profile_to_sea_level(self):
+        parked = [420.0] * 10 + hill() + [425.0] * 10
+        points = route([h + 48 for h in parked], noise=2)
+        anchors = [
+            (points[0]["latitude"], points[0]["longitude"], 420.0),
+            (points[-1]["latitude"], points[-1]["longitude"], 425.0),
+        ]
+        result = profile.build_profile([points], anchors)
+        self.assertAlmostEqual(result["datum_offset_m"], 48, delta=4)
+        self.assertAlmostEqual(result["min_m"], 420, delta=6)
+        self.assertAlmostEqual(result["max_m"], 732, delta=8)
+        uncorrected = profile.build_profile([points])
+        self.assertEqual(result["ascent_m"], uncorrected["ascent_m"])
+
+    def test_without_anchors_profile_is_unchanged(self):
+        result = profile.build_profile([route([h + 48 for h in hill()])])
+        self.assertIsNone(result["datum_offset_m"])
+        self.assertGreater(result["min_m"], 460)
+
+    def test_far_or_disagreeing_anchors_are_ignored(self):
+        points = route([h + 48 for h in hill()])
+        far = [(46.0, 7.0, 420.0)]
+        self.assertIsNone(profile.build_profile([points], far)["datum_offset_m"])
+        disagree = [
+            (points[0]["latitude"], points[0]["longitude"], 420.0),
+            (points[-1]["latitude"], points[-1]["longitude"], 330.0),
+        ]
+        self.assertIsNone(profile.build_profile([points], disagree)["datum_offset_m"])
+
+    def test_implausible_offset_is_ignored(self):
+        points = route([h + 300 for h in hill()])
+        anchors = [(points[0]["latitude"], points[0]["longitude"], 420.0)]
+        self.assertIsNone(profile.build_profile([points], anchors)["datum_offset_m"])
