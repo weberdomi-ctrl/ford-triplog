@@ -30,6 +30,13 @@ MIN_PROFILE_POINTS = 10
 # The panel gets at most this many points.
 MAX_PROFILE_POINTS = 400
 SMOOTHING_WINDOW = 5
+# An anchor (Open-Meteo elevation at trip start/end) is compared with the
+# nearest usable GPS point within this distance.
+ANCHOR_MAX_DISTANCE_M = 250.0
+# Anchors must agree on the offset within this spread, else none is applied.
+ANCHOR_MAX_SPREAD_M = 25.0
+# Offsets beyond this are treated as bad data (geoid undulation is < 110 m).
+MAX_DATUM_OFFSET_M = 120.0
 
 
 def _number(value: Any) -> float | None:
@@ -110,11 +117,52 @@ def ascent_descent(values: list[float], threshold: float = ASCENT_THRESHOLD_M) -
     return ascent, descent
 
 
-def build_profile(routes: list[list[dict[str, Any]]]) -> dict[str, Any] | None:
+def datum_offset(
+    samples: list[tuple[float, float, float]],
+    altitudes: list[float],
+    anchors: list[tuple[float, float, float]] | None,
+) -> float | None:
+    """Offset GPS altitude minus terrain elevation, or None.
+
+    Android reports altitude above the WGS84 ellipsoid; in Switzerland that is
+    about 48 m above sea level. Anchors are (latitude, longitude, elevation_m)
+    from the terrain model at trip start and end. Each is compared with the
+    nearest raw GPS point (smoothing bends the ends); the median difference is used when the anchors
+    agree, so a single bad fix or a late phone start does not shift the profile.
+    """
+    differences = []
+    for anchor in anchors or []:
+        try:
+            latitude, longitude, elevation = (float(value) for value in anchor)
+        except (TypeError, ValueError):
+            continue
+        if not all(isfinite(value) for value in (latitude, longitude, elevation)):
+            continue
+        best = None
+        for index, (_distance, lat, lon) in enumerate(samples):
+            gap = _distance_m((latitude, longitude), (lat, lon))
+            if gap <= ANCHOR_MAX_DISTANCE_M and (best is None or gap < best[0]):
+                best = (gap, index)
+        if best is not None:
+            differences.append(altitudes[best[1]] - elevation)
+    if not differences:
+        return None
+    if max(differences) - min(differences) > ANCHOR_MAX_SPREAD_M:
+        return None
+    offset = median(differences)
+    return offset if abs(offset) <= MAX_DATUM_OFFSET_M else None
+
+
+def build_profile(
+    routes: list[list[dict[str, Any]]],
+    anchors: list[tuple[float, float, float]] | None = None,
+) -> dict[str, Any] | None:
     """Profile over one or more consecutive routes (a trip or a journey).
 
     Returns ``points`` as [distance_km, altitude_m, longitude, latitude] plus
     ascent, descent, minimum and maximum, or None without enough data.
+    ``anchors`` are terrain elevations (latitude, longitude, elevation_m) used
+    to shift the GPS altitude to height above sea level.
     """
     samples: list[tuple[float, float, float]] = []  # distance_m, lat, lon
     altitudes: list[float] = []
@@ -133,6 +181,9 @@ def build_profile(routes: list[list[dict[str, Any]]]) -> dict[str, Any] | None:
 
     smoothed = smooth(altitudes)
     ascent, descent = ascent_descent(smoothed)
+    correction = datum_offset(samples, altitudes, anchors)
+    if correction is not None:
+        smoothed = [value - correction for value in smoothed]
 
     step = max(1, -(-len(samples) // MAX_PROFILE_POINTS))
     indexes = list(range(0, len(samples), step))
@@ -140,6 +191,7 @@ def build_profile(routes: list[list[dict[str, Any]]]) -> dict[str, Any] | None:
         indexes.append(len(samples) - 1)
     return {
         "source": "gps",
+        "datum_offset_m": None if correction is None else round(correction, 1),
         "points": [
             [
                 round(samples[i][0] / 1000.0, 3),
