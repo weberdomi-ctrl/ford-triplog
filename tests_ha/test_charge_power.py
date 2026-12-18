@@ -234,3 +234,23 @@ def test_charge_details_exclude_pauses() -> None:
     assert details["resume_count"] == 1
     assert details["soc_added"] == 53
     assert details["plug_out_time"] is None  # unplugged 2 min after stop
+
+
+async def test_curve_is_closed_when_zero_kw_arrives_too_late(hass, car) -> None:
+    """Live 18.12.2026: no 0 kW update before unplugging; energy was short."""
+    car.state["soc"] = 28
+    await set_power(hass, 0)
+    entry, runtime = await setup_vehicle(hass, car)
+
+    await charge_with_power(hass, car, [(1, 68.0, 29), (30, 66.0, 40)])
+    # The transfer stops; the power sensor still shows 66 kW.
+    await car.set(charging="COMPLETED", soc=51)
+    await car.wait(400)
+
+    database = runtime["coordinator"].storage.database
+    charge_id = (await runtime["history"].get_all_charges())[0]["charge_id"]
+    summary = (await database.load_charge_power_summaries())[charge_id]
+    curve = await database.load_charge_power_curve(charge_id)
+    assert curve["samples"][-1][1] == 0.0
+    # 1 min at 68 kW + 30 min at 66 kW = 34.1 kWh, not just the first minute.
+    assert summary["power_energy_kwh"] == pytest.approx(34.1, abs=0.6)
