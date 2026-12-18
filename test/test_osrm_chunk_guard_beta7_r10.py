@@ -318,3 +318,39 @@ class PartialSectionTests(IsolatedAsyncioTestCase):
         client = types.SimpleNamespace(async_match=AsyncMock(side_effect=match))
         with self.assertRaisesRegex(matching.RouteMatchRejected, "no_credible_osrm_segment"):
             await matching.verified_osrm_match(client, points, url="x", radius=25)
+
+    async def test_garage_at_the_end_only_keeps_the_garage_raw(self):
+        """Live 18.12.: street into the office, then the underground garage."""
+        points = self.phone_points()  # pieces 0-89, 89-178, 178-199
+        garage = {id(p) for p in points[150:]}
+
+        async def match(section):
+            if len(section) > matching.OSRM_SECTION_PIECE_POINTS:
+                raise FakeOSRMResponseError("OSRM chunk low confidence")
+            if any(id(p) in garage for p in section):
+                raise FakeOSRMResponseError("OSRM low confidence: 0.18")
+            coords = [[p["longitude"], p["latitude"]] for p in section]
+            return types.SimpleNamespace(
+                geometry={"type": "LineString", "coordinates": coords},
+                distance_m=quality.segment_length_m(section),
+                duration_s=3.0 * len(section),
+                confidence=0.98,
+                matched_tracepoints=len(section),
+                unmatched_tracepoints=0,
+                tracepoint_matched=tuple(True for _ in section),
+            )
+
+        client = types.SimpleNamespace(async_match=AsyncMock(side_effect=match))
+        result = await matching.verified_osrm_match(
+            client, points, url="http://osrm", radius=25
+        )
+        sources = result["geometry_segment_sources"]
+        parts = result["geometry"]["coordinates"]
+        self.assertEqual(sources[-1], "raw")
+        self.assertEqual(sources.count("raw"), 1)
+        # The street part of the second piece (89-150) is matched now.
+        raw_points = len(parts[-1])
+        self.assertLess(raw_points, 200 - 130)
+        self.assertGreaterEqual(raw_points, 50)
+        matched_points = sum(len(c) for c, s in zip(parts, sources) if s == "osrm")
+        self.assertGreater(matched_points, 130)

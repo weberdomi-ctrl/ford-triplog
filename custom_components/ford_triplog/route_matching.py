@@ -7,6 +7,7 @@ across an unobserved GPS gap. Original recorded GPS points are unchanged.
 from __future__ import annotations
 
 from math import isfinite
+import logging
 from typing import Any
 
 from .route_quality import (
@@ -19,6 +20,8 @@ from .osrm_geometry_guard import oversized_osrm_step_m
 
 MAX_OSRM_ENDPOINT_GAP_M = 90.0
 MAX_OSRM_ENDPOINT_TIME_GAP_S = 90.0
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class RouteMatchRejected(ValueError):
@@ -182,6 +185,51 @@ def evaluate_stored_osrm_match(
 # Size of the independent pieces used when a long section fails as a whole;
 # matches the OSRM client's chunk size, so each piece is one OSRM request.
 OSRM_SECTION_PIECE_POINTS = 90
+# A rejected piece is halved until its halves would get smaller than this,
+# so only the part off the road network (garage, parking area) stays raw.
+OSRM_MIN_PIECE_POINTS = 20
+
+
+async def _match_piece(
+    client: Any, piece: list[dict[str, Any]],
+) -> list[tuple[list[list[float]], str, Any]]:
+    """Match one piece; on rejection split it in halves and try again."""
+    raw = [[float(p['longitude']), float(p['latitude'])] for p in piece]
+    if (len(piece) < MIN_OSRM_SEGMENT_POINTS
+            or segment_length_m(piece) < MIN_OSRM_SEGMENT_DISTANCE_M):
+        return [(raw, 'raw', None)]
+    try:
+        result = await client.async_match(piece)
+        validate_osrm_result(piece, result)
+        geometry = result.geometry
+        if (not isinstance(geometry, dict)
+                or geometry.get('type') != 'LineString'
+                or not isinstance(geometry.get('coordinates'), list)
+                or len(geometry['coordinates']) < 2):
+            raise RouteMatchRejected('invalid_osrm_geometry')
+        validate_segment_geometry(piece, geometry['coordinates'])
+        return [(geometry['coordinates'], 'osrm', result)]
+    except Exception as err:  # noqa: BLE001 - split, or this piece stays raw GPS
+        _LOGGER.debug("OSRM piece of %s points rejected: %s", len(piece), err)
+    if len(piece) < 2 * OSRM_MIN_PIECE_POINTS:
+        return [(raw, 'raw', None)]
+    middle = len(piece) // 2
+    # Halves share the middle point, so the drawn pieces stay connected.
+    return (await _match_piece(client, piece[:middle + 1])
+            + await _match_piece(client, piece[middle:]))
+
+
+def _merge_raw_pieces(
+    pieces: list[tuple[list[list[float]], str, Any]],
+) -> list[tuple[list[list[float]], str, Any]]:
+    """Join neighbouring raw pieces (they share their boundary point)."""
+    merged: list[tuple[list[list[float]], str, Any]] = []
+    for coords, source, result in pieces:
+        if source == 'raw' and merged and merged[-1][1] == 'raw':
+            merged[-1] = (merged[-1][0] + coords[1:], 'raw', None)
+        else:
+            merged.append((coords, source, result))
+    return merged
 
 
 async def _match_section_pieces(
@@ -190,7 +238,8 @@ async def _match_section_pieces(
     """Match a section in independent pieces sharing their boundary point.
 
     Returns (coordinates, 'osrm'|'raw', result-or-None) per piece. Pieces
-    are separate lines; nothing is drawn between them.
+    are separate lines; nothing is drawn between them. Rejected pieces are
+    halved down to OSRM_MIN_PIECE_POINTS before they are kept as raw GPS.
     """
     pieces: list[tuple[list[list[float]], str, Any]] = []
     step = OSRM_SECTION_PIECE_POINTS - 1
@@ -198,25 +247,8 @@ async def _match_section_pieces(
         piece = section[start:start + OSRM_SECTION_PIECE_POINTS]
         if len(piece) < 2:
             continue
-        raw = [[float(p['longitude']), float(p['latitude'])] for p in piece]
-        if (len(piece) < MIN_OSRM_SEGMENT_POINTS
-                or segment_length_m(piece) < MIN_OSRM_SEGMENT_DISTANCE_M):
-            pieces.append((raw, 'raw', None))
-            continue
-        try:
-            result = await client.async_match(piece)
-            validate_osrm_result(piece, result)
-            geometry = result.geometry
-            if (not isinstance(geometry, dict)
-                    or geometry.get('type') != 'LineString'
-                    or not isinstance(geometry.get('coordinates'), list)
-                    or len(geometry['coordinates']) < 2):
-                raise RouteMatchRejected('invalid_osrm_geometry')
-            validate_segment_geometry(piece, geometry['coordinates'])
-            pieces.append((geometry['coordinates'], 'osrm', result))
-        except Exception:  # noqa: BLE001 - this piece stays raw GPS
-            pieces.append((raw, 'raw', None))
-    return pieces
+        pieces.extend(await _match_piece(client, piece))
+    return _merge_raw_pieces(pieces)
 
 
 async def verified_osrm_match(client: Any, points: list[dict[str, Any]],
