@@ -19,6 +19,7 @@ from typing import Any
 
 from homeassistant.core import Event, callback
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.util import dt as dt_util
 
 from .charge import Charge
 from .utils import optional_float
@@ -315,6 +316,31 @@ class ChargePowerMixin:
     # Finish
     # ------------------------------------------------------------------
 
+    def _close_charge_power_curve(self, charge: Charge) -> None:
+        """End the curve at 0 kW when the energy transfer stopped.
+
+        The 0 kW update often arrives only after unplugging, when the charge
+        is already waiting for FordPass data and no longer records (live
+        18.12.2026: last sample 66 kW minutes before the stop, so the energy
+        from the curve was 2 kWh short). The step function then ends at the
+        end of the energy transfer instead of at the last change.
+        """
+        samples = self._charge_power_samples
+        if not samples or (optional_float(samples[-1][1]) or 0.0) <= 0:
+            return
+        stop = None
+        for value in (charge.completion_time, charge.end_time):
+            parsed = dt_util.parse_datetime(str(value)) if value else None
+            if parsed is not None:
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=dt_util.UTC)
+                stop = int(parsed.timestamp())
+                break
+        if stop is None or stop <= int(samples[-1][0]):
+            return
+        soc = optional_float(charge.end_soc)
+        samples.append([stop, 0.0, round(soc, 1) if soc is not None else None])
+
     async def _async_complete_charge_power_curve(self, charge: Charge) -> None:
         """Save the final curve of an archived charge and reset."""
 
@@ -322,6 +348,7 @@ class ChargePowerMixin:
             self._charge_power_samples
             and self._charge_power_charge_id == charge.charge_id
         ):
+            self._close_charge_power_curve(charge)
             # Summary in columns of charge_power_curves, not in the charge.
             summary = summarize_charge_power(self._charge_power_samples)
             await self.storage.database.save_charge_power_curve(

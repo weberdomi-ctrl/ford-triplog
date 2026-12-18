@@ -179,6 +179,46 @@ def evaluate_stored_osrm_match(
     return True, status or 'complete', reason
 
 
+# Size of the independent pieces used when a long section fails as a whole;
+# matches the OSRM client's chunk size, so each piece is one OSRM request.
+OSRM_SECTION_PIECE_POINTS = 90
+
+
+async def _match_section_pieces(
+    client: Any, section: list[dict[str, Any]],
+) -> list[tuple[list[list[float]], str, Any]]:
+    """Match a section in independent pieces sharing their boundary point.
+
+    Returns (coordinates, 'osrm'|'raw', result-or-None) per piece. Pieces
+    are separate lines; nothing is drawn between them.
+    """
+    pieces: list[tuple[list[list[float]], str, Any]] = []
+    step = OSRM_SECTION_PIECE_POINTS - 1
+    for start in range(0, len(section) - 1, step):
+        piece = section[start:start + OSRM_SECTION_PIECE_POINTS]
+        if len(piece) < 2:
+            continue
+        raw = [[float(p['longitude']), float(p['latitude'])] for p in piece]
+        if (len(piece) < MIN_OSRM_SEGMENT_POINTS
+                or segment_length_m(piece) < MIN_OSRM_SEGMENT_DISTANCE_M):
+            pieces.append((raw, 'raw', None))
+            continue
+        try:
+            result = await client.async_match(piece)
+            validate_osrm_result(piece, result)
+            geometry = result.geometry
+            if (not isinstance(geometry, dict)
+                    or geometry.get('type') != 'LineString'
+                    or not isinstance(geometry.get('coordinates'), list)
+                    or len(geometry['coordinates']) < 2):
+                raise RouteMatchRejected('invalid_osrm_geometry')
+            validate_segment_geometry(piece, geometry['coordinates'])
+            pieces.append((geometry['coordinates'], 'osrm', result))
+        except Exception:  # noqa: BLE001 - this piece stays raw GPS
+            pieces.append((raw, 'raw', None))
+    return pieces
+
+
 async def verified_osrm_match(client: Any, points: list[dict[str, Any]],
                               *, url: str, radius: float) -> dict[str, Any]:
     """Match credible contiguous sections; preserve breaks, never connect gaps.
@@ -246,6 +286,30 @@ async def verified_osrm_match(client: Any, points: list[dict[str, Any]],
             # Do not catch system cancellation/termination (BaseException).
             skipped_reasons.append(str(err))
             complete_coverage = False
+            # A long section is matched by the client in overlapping chunks;
+            # one bad chunk (live 18.12.2026: 5 of 6 chunks at 0.98, the last
+            # at 0.18) rejects the whole section. Retry it in independent
+            # pieces so the good parts keep their road geometry and only the
+            # bad piece is drawn from raw GPS.
+            pieces = (
+                await _match_section_pieces(client, section)
+                if len(section) > OSRM_SECTION_PIECE_POINTS else []
+            )
+            if any(source == 'osrm' for _coords, source, _res in pieces):
+                for coords, source, piece_result in pieces:
+                    geometries.append(coords)
+                    sources.append(source)
+                    if piece_result is None:
+                        continue
+                    distance += float(piece_result.distance_m)
+                    duration += float(piece_result.duration_s)
+                    matched += piece_result.matched_tracepoints
+                    unmatched += piece_result.unmatched_tracepoints
+                    weight = int(piece_result.matched_tracepoints or 0) or 1
+                    weighted_confidence += float(piece_result.confidence) * weight
+                    confidence_weight += weight
+                    matched_segment_count += 1
+                continue
             if len(section) >= 2:
                 geometries.append([[float(p['longitude']), float(p['latitude'])]
                                    for p in section])
