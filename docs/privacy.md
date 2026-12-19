@@ -127,6 +127,17 @@ Users who prefer to avoid reverse geocoding can instead create their own chargin
 
 ---
 
+# Open-Meteo (optional)
+
+The option "Outside temperature and elevation from Open-Meteo" is off by default. When enabled, Ford Triplog sends two kinds of requests to [Open-Meteo](https://open-meteo.com/) at trip start and trip end:
+
+- outside temperature: vehicle position rounded to 2 decimals (about 1 km)
+- terrain elevation: vehicle position rounded to 3 decimals (about 100 m), matching the 90 m grid of the elevation model
+
+No vehicle identifier, route or account data is sent. The values are stored with the trip (outside temperature, elevation and their change between start and end).
+
+Elevation data: Copernicus DEM GLO-90 via Open-Meteo. Weather data by Open-Meteo.com (CC BY 4.0).
+
 # Receipts and Exports
 
 Receipt files are stored locally. Dashboard access to receipt files uses authenticated signed Home Assistant URLs rather than exposing local filesystem paths.

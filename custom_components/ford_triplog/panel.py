@@ -217,7 +217,9 @@ async def async_logbook(hass, connection, msg):
                     "energy_used_kwh", "consumption_kwh_100km", "average_speed_kmh",
                     "start_soc", "end_soc", "soc_used", "soc_recovered",
                     "start_outside_temp_c", "end_outside_temp_c",
-                    "avg_outside_temp_c", "preconditioned",
+                    "avg_outside_temp_c", "outside_temp_change_c",
+                    "start_elevation_m", "end_elevation_m", "elevation_change_m",
+                    "preconditioned",
                     "preconditioning_minutes", "preconditioning_on_grid",
                     "start_plug_connected", "unplugged_minutes_before_start",
                 )

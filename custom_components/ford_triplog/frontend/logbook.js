@@ -355,13 +355,23 @@ class FordTriplogLogbook extends HTMLElement {
     return new Intl.NumberFormat(this.lang, { maximumFractionDigits: digits }).format(value);
   }
 
-  temperatureRange(row) {
-    const start = row.start_outside_temp_c;
-    const end = row.end_outside_temp_c;
+  // "start → end unit (±difference)"; a single value when one side is missing.
+  rangeWithChange(start, end, unit, digits) {
     if (start != null && end != null) {
-      return `${this.number(Number(start), 1)} → ${this.number(Number(end), 1)} °C`;
+      const change = Number(end) - Number(start);
+      const sign = change > 0 ? "+" : change < 0 ? "−" : "±";
+      return `${this.number(Number(start), digits)} → ${this.number(Number(end), digits)} ${unit}`
+        + ` (${sign}${this.number(Math.abs(change), digits)} ${unit})`;
     }
-    return this.measure(start ?? end, "°C");
+    return this.measure(start ?? end, unit, digits);
+  }
+
+  temperatureRange(row) {
+    return this.rangeWithChange(row.start_outside_temp_c, row.end_outside_temp_c, "°C", 1);
+  }
+
+  elevationRange(row) {
+    return this.rangeWithChange(row.start_elevation_m, row.end_elevation_m, "m", 0);
   }
 
   preconditioningText(row) {
@@ -811,6 +821,7 @@ class FordTriplogLogbook extends HTMLElement {
       [this.t("SOC used", "SOC-Verbrauch"), this.measure(row.soc_used, "%")],
       [this.t("SOC recovered", "SOC-Rekuperation"), row.soc_recovered > 0 ? this.measure(row.soc_recovered, "%") : null],
       [this.t("Outside temp.", "Aussentemp."), this.temperatureRange(row)],
+      [this.t("Elevation", "Höhe"), this.elevationRange(row)],
       [this.t("Preconditioning", "Vorklimatisierung"), this.preconditioningText(row)],
     ]) {
       if (value != null && value !== "") fields.append(element("dt", label), element("dd", value));

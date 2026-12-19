@@ -21,6 +21,8 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
+from . import trip_climate_storage
+
 _LOGGER = logging.getLogger(__name__)
 
 # Summary of a charging power curve, stored as columns of charge_power_curves.
@@ -1953,6 +1955,11 @@ class FordTriplogDatabase:
                         """
                     )
 
+                    # New features keep their values in own tables; the trip
+                    # climate moves out of the trips JSON once.
+                    trip_climate_storage.ensure_table(db)
+                    trip_climate_storage.migrate(db)
+
                     db.commit()
 
 
@@ -2226,6 +2233,12 @@ class FordTriplogDatabase:
                         value = _decode(payload)
                         if value is not None:
                             result["trips"][str(trip_id)] = value
+                    trip_climate_storage.attach(
+                        list(result["trips"].values()),
+                        trip_climate_storage.load(
+                            db, self.vehicle_id, list(result["trips"])
+                        ),
+                    )
 
                 if normalized_charge_ids:
                     placeholders = ",".join("?" for _ in normalized_charge_ids)
@@ -2682,8 +2695,9 @@ class FordTriplogDatabase:
             return False
 
         def _write() -> None:
+            trip_data, climate = trip_climate_storage.split(data)
             payload = json.dumps(
-                data,
+                trip_data,
                 ensure_ascii=False,
             )
 
@@ -2702,6 +2716,9 @@ class FordTriplogDatabase:
                         str(trip_id),
                         payload,
                     ),
+                )
+                trip_climate_storage.write(
+                    db, self.vehicle_id, str(trip_id), climate
                 )
                 db.commit()
 
@@ -2980,11 +2997,16 @@ class FordTriplogDatabase:
                     "SELECT data FROM trips WHERE vehicle_id = ? AND trip_id = ?",
                     (self.vehicle_id, normalized_id),
                 ).fetchone()
+                if row is None:
+                    return None
+                climate = trip_climate_storage.load(
+                    db, self.vehicle_id, [normalized_id]
+                )
 
-            if row is None:
-                return None
-
-            return json.loads(row[0])
+            trip = json.loads(row[0])
+            if isinstance(trip, dict):
+                trip_climate_storage.attach([trip], climate)
+            return trip
 
         try:
             return await self.hass.async_add_executor_job(
@@ -3015,6 +3037,7 @@ class FordTriplogDatabase:
                     """,
                     (self.vehicle_id,),
                 ).fetchall()
+                climate = trip_climate_storage.load(db, self.vehicle_id)
 
             trips: list[dict[str, Any]] = []
             for (payload,) in rows:
@@ -3026,6 +3049,7 @@ class FordTriplogDatabase:
                 if isinstance(data, dict):
                     trips.append(data)
 
+            trip_climate_storage.attach(trips, climate)
             return trips
 
         try:
