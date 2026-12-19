@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.9.0-beta.2 (test build 29002)
+
+### Added
+- Optional checkbox "Outside temperature from Open-Meteo at vehicle position" under Settings → Vehicle sensors. At trip start and end Ford Triplog queries Open-Meteo (free, no API key) with the vehicle GPS position rounded to about 1 km. The selected temperature entity is used as fallback when the lookup fails.
+
+## 2.9.0-beta.1 (test build 29001)
+
+### Added
+- Optional outside temperature source per vehicle (temperature sensor or weather entity) under Settings → Vehicle sensors. The temperature is stored at trip start and trip end, plus the average.
+- Preconditioning context per trip, auto-detected from the FordPass remote-start entities: whether the vehicle was preconditioned before the trip, for how long, whether it was plugged in at the time (grid vs. battery), and the remaining remote-start time at ignition ON. A finished session still counts when the trip starts within 15 minutes.
+- Plug state at trip start and minutes since unplugging.
+- New trip details in the Triplog panel (outside temperature, preconditioning) and new columns in the trip CSV export.
+
 ## 2.8.0 (stable, build 28011)
 
 ### Added
