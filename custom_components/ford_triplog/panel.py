@@ -533,6 +533,19 @@ async def async_charge_power(hass, connection, msg):
     })
 
 
+def _script_version(script: Path) -> str:
+    """Cache key for the panel script: build plus a content hash.
+
+    Test and beta builds often keep the same BUILD while logbook.js changes;
+    the hash makes the browser load the new script without Ctrl+F5.
+    """
+    try:
+        digest = hashlib.sha256(script.read_bytes()).hexdigest()[:10]
+    except OSError:
+        return str(BUILD)
+    return f"{BUILD}-{digest}"
+
+
 async def async_register_logbook(hass: HomeAssistant) -> None:
     """Register the shared sidebar once for all configured vehicles."""
     domain_data = hass.data[DOMAIN]

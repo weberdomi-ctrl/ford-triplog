@@ -725,6 +725,8 @@ class FordTriplogCoordinator(
         if self.remove_listener is not None:
             self.remove_listener()
             self.remove_listener = None
+        if self.climate_tracker is not None:
+            self.climate_tracker.async_stop()
         self._shutdown_charge_power()
         if self.climate_tracker is not None:
             self.climate_tracker.async_stop()
