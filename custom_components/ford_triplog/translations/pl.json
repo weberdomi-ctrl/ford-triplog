@@ -763,7 +763,9 @@
           "tracker": "Lokalizator pojazdu",
           "soc": "Poziom naładowania (SOC)",
           "charging": "Stan ładowania",
-          "last_charge": "Ostatnia sesja ładowania / Last Charge"
+          "last_charge": "Ostatnia sesja ładowania / Last Charge",
+          "outside_temperature": "Temperatura zewnętrzna (opcjonalnie)",
+          "outside_temperature_open_meteo": "Temperatura zewnętrzna z Open-Meteo w miejscu pojazdu"
         },
         "data_description": {
           "ignition": "Czujnik podający stan zapłonu lub jazdy.",
@@ -771,7 +773,9 @@
           "tracker": "Lokalizator podający szerokość i długość geograficzną pojazdu.",
           "soc": "Opcjonalny czujnik aktualnego poziomu naładowania w procentach.",
           "charging": "Opcjonalny czujnik aktualnego stanu ładowania.",
-          "last_charge": "Opcjonalny czujnik zawierający dane ostatniej zakończonej sesji ładowania."
+          "last_charge": "Opcjonalny czujnik zawierający dane ostatniej zakończonej sesji ładowania.",
+          "outside_temperature": "Czujnik temperatury lub encja pogody. Ford Triplog zapisuje temperaturę zewnętrzną na początku i na końcu jazdy, aby porównać zużycie.",
+          "outside_temperature_open_meteo": "Po włączeniu Ford Triplog na początku i końcu jazdy pyta Open-Meteo (bezpłatnie, bez klucza API) o temperaturę dla pozycji GPS pojazdu zaokrąglonej do ok. 1 km. Powyższa encja temperatury służy jako zapas."
         }
       },
       "export": {
