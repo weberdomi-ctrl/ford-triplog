@@ -69,7 +69,7 @@ class _ClockedAsyncio:
 
 
 PLACES = {
-    (47.1756, 8.9514): ("Kantonsstrasse", "8863", "Buttikon"),
+    (47.2267, 8.8184): ("Bahnhofplatz", "8640", "Rapperswil-Jona"),
     (47.2000, 8.9700): ("Hauptstrasse", "8717", "Benken"),
     (47.2253, 8.9826): ("Bahnhofstrasse", "8730", "Uznach"),
 }
@@ -142,7 +142,7 @@ VEHICLE = {
     CONF_SOC: "sensor.test_car_soc",
     CONF_CHARGING: "sensor.test_car_charging",
 }
-HOME = (47.1756, 8.9514)
+HOME = (47.2267, 8.8184)
 UZNACH = (47.2253, 8.9826)
 
 

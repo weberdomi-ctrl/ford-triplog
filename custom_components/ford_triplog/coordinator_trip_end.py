@@ -552,7 +552,9 @@ class TripEndMixin:
             end_state["gps_updated_at"] = route_timestamp
             end_state["address"] = await self._get_address(end_state)
 
-            _LOGGER.warning(
+            # Expected with FordPass: the vehicle tracker only updates on
+            # ignition changes, so this is the normal path, not a fault.
+            _LOGGER.info(
                 "Trip-end GPS selection: vehicle GPS unavailable; "
                 "using route tracker GPS (%s)",
                 route_timestamp,
