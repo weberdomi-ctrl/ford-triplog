@@ -19,6 +19,26 @@ from .utils import optional_float
 
 DEFAULT_BATTERY_CAPACITY_KWH = 77.0
 
+# 2.9 preview: optional climate context, absent on older trips.
+CLIMATE_FIELDS = (
+    "start_outside_temp_c",
+    "end_outside_temp_c",
+    "avg_outside_temp_c",
+    "outside_temp_source",
+    "end_outside_temp_source",
+    "start_plug_connected",
+    "unplugged_minutes_before_start",
+    "preconditioned",
+    "preconditioning_minutes",
+    "preconditioning_on_grid",
+    "preconditioning_running_at_start",
+    "preconditioning_remaining_minutes",
+    "outside_temp_change_c",
+    "start_elevation_m",
+    "end_elevation_m",
+    "elevation_change_m",
+)
+
 class Trip:
     def __init__(self, *, battery_capacity_kwh=None, **data):
         self.schema=data.get("schema",TRIP_SCHEMA_VERSION)
@@ -48,6 +68,8 @@ class Trip:
         self.consumption_kwh_100km=data.get("consumption_kwh_100km")
         self.notes=data.get("notes")
         self.tags=data.get("tags",[])
+        for field in CLIMATE_FIELDS:
+            setattr(self, field, data.get(field))
         configured_capacity = (
             battery_capacity_kwh
             if battery_capacity_kwh is not None
@@ -83,7 +105,24 @@ class Trip:
         self._calculate_values()
 
 
+    def apply_climate(self, values: dict[str, Any] | None) -> None:
+        """Merge climate snapshot values; unknown keys are ignored."""
+        for key, value in (values or {}).items():
+            if key in CLIMATE_FIELDS and value is not None:
+                setattr(self, key, value)
+
     def _calculate_values(self):
+        temps = [t for t in (self.start_outside_temp_c, self.end_outside_temp_c) if t is not None]
+        if temps:
+            self.avg_outside_temp_c = round(sum(temps) / len(temps), 1)
+        if self.start_outside_temp_c is not None and self.end_outside_temp_c is not None:
+            self.outside_temp_change_c = round(
+                self.end_outside_temp_c - self.start_outside_temp_c, 1
+            )
+        if self.start_elevation_m is not None and self.end_elevation_m is not None:
+            self.elevation_change_m = round(
+                self.end_elevation_m - self.start_elevation_m
+            )
         if self.start_time and self.end_time:
             s=datetime.fromisoformat(self.start_time.replace("Z","+00:00"))
             e=datetime.fromisoformat(self.end_time.replace("Z","+00:00"))
@@ -136,6 +175,7 @@ class Trip:
             "notes":self.notes,
             "tags":self.tags,
             "battery_capacity_kwh":self.battery_capacity_kwh,
+            **{field: getattr(self, field) for field in CLIMATE_FIELDS},
             "generator": GENERATOR,
             "version": VERSION
         }

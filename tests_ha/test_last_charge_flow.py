@@ -30,9 +30,9 @@ def ford_last_charge(begin, end, plug_out, first_soc, last_soc, kwh):
         },
         "eventType": "ChargeData",
         "location": {
-            "address": {"address1": "9 Schäfliwiese", "address2": None,
-                        "city": "Schübelbach", "country": "CHE",
-                        "postalCode": "8863", "state": "SZ"},
+            "address": {"address1": "1 Bahnhofplatz", "address2": None,
+                        "city": "Rapperswil-Jona", "country": "CHE",
+                        "postalCode": "8640", "state": "SG"},
             "latitude": HOME[0], "longitude": HOME[1],
         },
         "plugDetails": {

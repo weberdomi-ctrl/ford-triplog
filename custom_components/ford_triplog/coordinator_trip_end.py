@@ -94,6 +94,12 @@ class TripEndMixin:
                 "address": address,
                 "end_time": end_time,
                 "gps_updated_at": state.get("gps_updated_at"),
+                "climate": (
+                    await self.climate_tracker.async_end_snapshot(
+                        state.get("latitude"), state.get("longitude")
+                    )
+                    if self.climate_tracker is not None else {}
+                ),
             }
 
             # Smart Trip pauses the captured trip object. The timeout only
@@ -552,7 +558,9 @@ class TripEndMixin:
             end_state["gps_updated_at"] = route_timestamp
             end_state["address"] = await self._get_address(end_state)
 
-            _LOGGER.warning(
+            # Expected with FordPass: the vehicle tracker only updates on
+            # ignition changes, so this is the normal path, not a fault.
+            _LOGGER.info(
                 "Trip-end GPS selection: vehicle GPS unavailable; "
                 "using route tracker GPS (%s)",
                 route_timestamp,

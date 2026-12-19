@@ -56,6 +56,8 @@ class FordTriplogVehicleIdentity:
 
 
 _SUPPORTED_PLUG_STATUS_SOURCES = {"fordconnect_query", "fordpass"}
+_SUPPORTED_CHARGE_LOG_SOURCES = {"fordpass"}
+_SUPPORTED_CHARGE_POWER_SOURCES = {"fordpass"}
 
 
 def _registry_token(value: Any) -> str:
@@ -93,21 +95,63 @@ def _plug_status_candidate_score(entity_entry: Any) -> int:
     return score
 
 
-def async_detect_vehicle_plug_entity(
+def _charge_log_candidate_score(entity_entry: Any) -> int:
+    """Return how likely one registry entity is the FordPass charge log.
+
+    FordPass exposes the energy transfer log ("Lade Log" / charge log) as a
+    sensor whose key is ``etl``.
+    """
+    values = {
+        "entity_id": _registry_token(getattr(entity_entry, "entity_id", None)),
+        "unique_id": _registry_token(getattr(entity_entry, "unique_id", None)),
+        "translation_key": _registry_token(
+            getattr(entity_entry, "translation_key", None)
+        ),
+        "original_name": _registry_token(
+            getattr(entity_entry, "original_name", None)
+        ),
+    }
+
+    score = 0
+    if values["translation_key"] == "etl":
+        score = max(score, 120)
+    for key in ("unique_id", "entity_id"):
+        value = values[key]
+        if value.endswith("etl") and not value.endswith("detl"):
+            score = max(score, 110 if key == "unique_id" else 100)
+    if values["original_name"] in {"ladelog", "chargelog", "energytransferlog"}:
+        score = max(score, 90)
+    return score
+
+
+def _charge_power_candidate_score(entity_entry: Any) -> int:
+    """Return how likely one registry entity is the FordPass charging power.
+
+    FordPass exposes the current charging power in kW as ``elvehchargingpower``.
+    """
+    translation_key = _registry_token(
+        getattr(entity_entry, "translation_key", None)
+    )
+    if translation_key == "elvehchargingpower":
+        return 120
+    for key, score in (("unique_id", 110), ("entity_id", 100)):
+        value = _registry_token(getattr(entity_entry, key, None))
+        if value.endswith("elvehchargingpower"):
+            return score
+    return 0
+
+
+def _async_detect_vehicle_device_sensor(
     hass: HomeAssistant,
     config: dict[str, Any],
-    identity: FordTriplogVehicleIdentity | None = None,
+    identity: FordTriplogVehicleIdentity | None,
+    sources: set[str],
+    scorer: Any,
 ) -> str | None:
-    """Auto-detect the optional Ford EV plug-status entity.
-
-    The capability is deliberately limited to Ford Connect/FordPass and is
-    discovered on the same Home Assistant device as the configured vehicle
-    entities. Other vehicle adapters, such as JAC, keep the existing charging
-    lifecycle and do not need an additional configuration field.
-    """
+    """Return the best-scoring sensor on the vehicle's own device."""
     resolved_identity = identity or async_detect_vehicle_identity(hass, config)
     source = str(resolved_identity.source or "").strip().lower()
-    if source not in _SUPPORTED_PLUG_STATUS_SOURCES:
+    if source not in sources:
         return None
 
     entity_registry = er.async_get(hass)
@@ -135,7 +179,7 @@ def async_detect_vehicle_plug_entity(
             continue
         if not str(getattr(entity_entry, "entity_id", "")).startswith("sensor."):
             continue
-        score = _plug_status_candidate_score(entity_entry)
+        score = scorer(entity_entry)
         if score > 0:
             candidates.append((score, str(entity_entry.entity_id)))
 
@@ -144,6 +188,61 @@ def async_detect_vehicle_plug_entity(
 
     candidates.sort(key=lambda item: (-item[0], item[1]))
     return candidates[0][1]
+
+
+def async_detect_vehicle_plug_entity(
+    hass: HomeAssistant,
+    config: dict[str, Any],
+    identity: FordTriplogVehicleIdentity | None = None,
+) -> str | None:
+    """Auto-detect the optional Ford EV plug-status entity.
+
+    The capability is deliberately limited to Ford Connect/FordPass and is
+    discovered on the same Home Assistant device as the configured vehicle
+    entities. Other vehicle adapters, such as JAC, keep the existing charging
+    lifecycle and do not need an additional configuration field.
+    """
+    return _async_detect_vehicle_device_sensor(
+        hass,
+        config,
+        identity,
+        _SUPPORTED_PLUG_STATUS_SOURCES,
+        _plug_status_candidate_score,
+    )
+
+
+def async_detect_vehicle_charge_log_entity(
+    hass: HomeAssistant,
+    config: dict[str, Any],
+    identity: FordTriplogVehicleIdentity | None = None,
+) -> str | None:
+    """Auto-detect the optional FordPass charge log (energy transfer log).
+
+    The sensor lists the last FordPass charging sessions with a stable ID per
+    session. Only FordPass provides it; it lives on the vehicle's device.
+    """
+    return _async_detect_vehicle_device_sensor(
+        hass,
+        config,
+        identity,
+        _SUPPORTED_CHARGE_LOG_SOURCES,
+        _charge_log_candidate_score,
+    )
+
+
+def async_detect_vehicle_charge_power_entity(
+    hass: HomeAssistant,
+    config: dict[str, Any],
+    identity: FordTriplogVehicleIdentity | None = None,
+) -> str | None:
+    """Auto-detect the optional FordPass charging power sensor (kW)."""
+    return _async_detect_vehicle_device_sensor(
+        hass,
+        config,
+        identity,
+        _SUPPORTED_CHARGE_POWER_SOURCES,
+        _charge_power_candidate_score,
+    )
 
 
 def _extract_vin(value: Any) -> str | None:

@@ -181,6 +181,7 @@ class SmartTripMixin:
                 (self._last_parking_position or {}).get("source"),
             )
 
+            self.current_trip.apply_climate(end_state.get("climate"))
             self.current_trip.finish(
                 odometer=end_state.get("odometer"),
                 soc=end_state.get("soc"),
