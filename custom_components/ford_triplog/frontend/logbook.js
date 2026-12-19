@@ -216,6 +216,13 @@ const STYLE = `
   .kpi small.up { color: var(--warning-color, #f57c00); }
   .kpi small.down { color: var(--success-color, #43a047); }
   .statistics { display: grid; gap: 1rem; }
+  .vehicle-card { margin-bottom: 1rem; }
+  .vehicle-card h2 { margin-bottom: .5rem; }
+  .vehicle-card .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .7rem 1.2rem; }
+  .vehicle-card .fact span { display: block; font-size: .8rem; color: var(--tl-muted); }
+  .vehicle-card .fact b { display: block; font-weight: 500; overflow-wrap: anywhere; }
+  .vehicle-card .fact small { display: block; font-size: .8rem; color: var(--tl-muted); }
+  .vehicle-card .fact small.warn { color: var(--warning-color, #f57c00); }
   .stats-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr); gap: 1rem; align-items: start; }
   @media (max-width: 900px) { .stats-row { grid-template-columns: minmax(0, 1fr); } }
   .costs dl { margin-top: 0; }
@@ -365,7 +372,9 @@ class FordTriplogLogbook extends HTMLElement {
     this.layout = layout;
     this.statsView = element("section", null, "statistics");
     this.statsView.setAttribute("aria-label", this.t("Statistics", "Statistik"));
-    this.main.append(header, this.tabs, toolbar, this.status, this.error, this.kpis, layout, this.statsView);
+    this.vehicleCard = element("section", null, "card vehicle-card");
+    this.vehicleCard.setAttribute("aria-label", this.t("Vehicle", "Fahrzeug"));
+    this.main.append(header, this.tabs, toolbar, this.status, this.error, this.vehicleCard, this.kpis, layout, this.statsView);
     const style = element("style", STYLE);
     const mapStyle = element("link");
     mapStyle.rel = "stylesheet";
@@ -390,6 +399,7 @@ class FordTriplogLogbook extends HTMLElement {
     this.periodControls.hidden = !stats;
     this.layout.hidden = stats;
     this.statsView.hidden = !stats;
+    this.vehicleCard.hidden = true;
     if (stats) {
       this.stopLiveRefresh();
       this.clearMap();
@@ -485,6 +495,7 @@ class FordTriplogLogbook extends HTMLElement {
     this.periodNext.disabled = period === "all" || (data.key ?? "") >= currentMonth.slice(0, (data.key ?? "").length);
     this.periodPrevious.hidden = this.periodNext.hidden = period === "all";
 
+    this.renderVehicle(data.vehicle);
     const totals = data.totals;
     const previous = data.previous_totals;
     const versus = this.versusLabel(period, data.previous_key, data.previous_until);
@@ -538,6 +549,88 @@ class FordTriplogLogbook extends HTMLElement {
       })),
     );
     this.statsView.replaceChildren(...cards, grid);
+  }
+
+  // "noch 22 Monate" / "noch 12 Tage" / "abgelaufen".
+  remaining(days) {
+    if (days == null) return null;
+    if (days < 0) return this.t("expired", "abgelaufen");
+    if (days > 60) {
+      const months = Math.round(days / 30.44);
+      return months >= 24
+        ? this.t(`${this.number(months / 12, 1)} years left`, `noch ${this.number(months / 12, 1)} Jahre`)
+        : this.t(`${months} months left`, `noch ${months} Monate`);
+    }
+    return this.t(`${days} days left`, `noch ${days} Tage`);
+  }
+
+  shortDate(value) {
+    if (!value) return null;
+    const date = new Date(`${value.slice(0, 10)}T12:00:00`);
+    return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(this.lang, { dateStyle: "medium" }).format(date);
+  }
+
+  renderVehicle(info) {
+    this.vehicleCard.replaceChildren();
+    if (!info) {
+      this.vehicleCard.hidden = true;
+      return;
+    }
+    const title = [info.make, info.model].filter(Boolean).join(" ") || info.name || this.t("Vehicle", "Fahrzeug");
+    this.vehicleCard.append(element("h2", title));
+    const facts = element("div", null, "facts");
+    const add = (label, value, detail, warn = false) => {
+      if (value == null || value === "") return;
+      const fact = element("div", null, "fact");
+      fact.append(element("span", label), element("b", value));
+      if (detail) fact.append(element("small", detail, warn ? "warn" : ""));
+      facts.append(fact);
+    };
+    add(this.t("VIN", "FIN"), info.vin);
+    add(this.t("Registration", "Kennzeichen"), info.registration_number);
+    add(this.t("First registration", "1. Inverkehrsetzung"), this.shortDate(info.first_registration));
+    add(this.t("Odometer", "Kilometerstand"), this.measure(info.odometer_km, "km", 0));
+    add(this.t("Power / battery", "Leistung / Akku"), [this.measure(info.power_kw, "kW", 0),
+      this.measure(info.battery_capacity_kwh, "kWh", 1)].filter(Boolean).join(" · ") || null);
+    const financing = info.financing;
+    if (financing) {
+      const kind = financing.financing_type === "leasing" ? this.t("Leasing", "Leasing") : this.t("Financing", "Finanzierung");
+      const km = financing.allowed_km
+        ? [financing.driven_km != null
+            ? `${this.number(financing.driven_km, 0)} / ${this.number(financing.allowed_km, 0)} km`
+            : this.t(`${this.number(financing.allowed_km, 0)} km included`, `${this.number(financing.allowed_km, 0)} km inklusive`),
+          financing.allowed_km_today != null ? this.t(`plan today ${this.number(financing.allowed_km_today, 0)} km`,
+            `Soll heute ${this.number(financing.allowed_km_today, 0)} km`) : null].filter(Boolean).join(" · ")
+        : null;
+      const over = financing.driven_km != null && financing.allowed_km_today != null
+        && financing.driven_km > financing.allowed_km_today;
+      add(`${kind}${financing.provider ? ` (${financing.provider})` : ""}`,
+        financing.end_date ? this.t(`until ${this.shortDate(financing.end_date)}`, `bis ${this.shortDate(financing.end_date)}`) : null,
+        [this.remaining(financing.days_left), km].filter(Boolean).join(" · "), over);
+    }
+    const warrantyNames = {
+      vehicle: this.t("Vehicle warranty", "Garantie Fahrzeug"),
+      ev_components: this.t("EV components warranty", "Garantie E-Komponenten"),
+      hv_battery: this.t("HV battery warranty", "Garantie HV-Batterie"),
+    };
+    for (const warranty of info.warranties ?? []) {
+      add(warrantyNames[warranty.type] ?? warranty.type,
+        warranty.end_date ? this.t(`until ${this.shortDate(warranty.end_date)}`, `bis ${this.shortDate(warranty.end_date)}`)
+          : this.measure(warranty.mileage_limit_km, "km", 0),
+        [this.remaining(warranty.days_left),
+          warranty.mileage_limit_km ? (warranty.km_left != null
+            ? this.t(`${this.number(warranty.km_left, 0)} of ${this.number(warranty.mileage_limit_km, 0)} km left`,
+              `noch ${this.number(warranty.km_left, 0)} von ${this.number(warranty.mileage_limit_km, 0)} km`)
+            : this.measure(warranty.mileage_limit_km, "km", 0)) : null].filter(Boolean).join(" · "),
+        warranty.days_left != null && warranty.days_left < 0);
+    }
+    if (info.insurance) {
+      add(this.t("Insurance", "Versicherung") + (info.insurance.provider ? ` (${info.insurance.provider})` : ""),
+        info.insurance.valid_to ? this.t(`until ${this.shortDate(info.insurance.valid_to)}`, `bis ${this.shortDate(info.insurance.valid_to)}`) : null,
+        this.remaining(info.insurance.days_left), info.insurance.days_left != null && info.insurance.days_left < 30);
+    }
+    this.vehicleCard.append(facts);
+    this.vehicleCard.hidden = false;
   }
 
   // "vs. Nov 1–19" in a running month, "vs. previous month" otherwise.

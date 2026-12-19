@@ -550,6 +550,65 @@ def _period_prefix(period: str, key: str | None) -> tuple[str | None, str | None
     return f"{year:04d}-{month:02d}", f"{previous[0]:04d}-{previous[1]:02d}"
 
 
+def _vehicle_overview(info: dict | None) -> dict | None:
+    """Vehicle master data with computed end dates for the statistics tab."""
+    from calendar import monthrange
+
+    from .vehicle_warranty import _parse_date, warranty_end_date
+
+    if not info:
+        return None
+    today = dt_util.now().date()
+    first = _parse_date(info.get("first_registration"))
+    info["first_registration"] = first.isoformat() if first else info.get("first_registration")
+    odometer = info.get("odometer_km")
+
+    financing = info.get("financing")
+    if financing:
+        start = _parse_date(financing.get("start_date"))
+        end = _parse_date(financing.get("end_date"))
+        months = financing.get("duration_months") or 0
+        if end is None and start and months:
+            years, month = divmod(start.month - 1 + int(months), 12)
+            target_year = start.year + years
+            day = min(start.day, monthrange(target_year, month + 1)[1])
+            end = date(target_year, month + 1, day) - timedelta(days=1)
+        financing["end_date"] = end.isoformat() if end else None
+        financing["days_left"] = (end - today).days if end else None
+        annual = financing.get("annual_mileage")
+        if annual and start and months:
+            financing["allowed_km"] = round(annual * int(months) / 12)
+            elapsed = max(0, (min(today, end or today) - start).days)
+            financing["allowed_km_today"] = round(annual * elapsed / 365.25)
+            # Without the odometer at contract start, the reading counts as the
+            # contract mileage only for new vehicles (start near registration).
+            if odometer is not None and first and abs((start - first).days) <= 90:
+                financing["driven_km"] = odometer
+
+    warranties = []
+    labels = {"vehicle": 0, "ev_components": 1, "hv_battery": 2}
+    for warranty in sorted(info.get("warranties") or [], key=lambda w: labels.get(w["warranty_type"], 9)):
+        end = warranty_end_date(info["first_registration"], warranty.get("duration_years"))
+        warranties.append({
+            "type": warranty["warranty_type"],
+            "end_date": end,
+            "days_left": (date.fromisoformat(end) - today).days if end else None,
+            "mileage_limit_km": warranty.get("mileage_limit_km"),
+            "km_left": (
+                warranty["mileage_limit_km"] - odometer
+                if warranty.get("mileage_limit_km") and odometer is not None else None
+            ),
+        })
+    info["warranties"] = warranties
+
+    insurance = info.get("insurance")
+    if insurance:
+        end = _parse_date(insurance.get("valid_to"))
+        insurance["valid_to"] = end.isoformat() if end else insurance.get("valid_to")
+        insurance["days_left"] = (end - today).days if end else None
+    return info
+
+
 def _running_period_until(
     period: str, prefix: str | None, previous: str | None,
 ) -> str | None:
@@ -681,6 +740,7 @@ async def async_statistics(hass, connection, msg):
         connection.send_result(msg["id"], result)
         return
     data = await database.load_trip_statistics(period, prefix)
+    data["vehicle"] = _vehicle_overview(data.get("vehicle"))
     result.update(_driving_statistics(hass, data))
     result["previous_key"] = previous
     # A running month or year is compared with the same days before.

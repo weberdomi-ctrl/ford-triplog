@@ -439,6 +439,66 @@ def vehicle_costs(
     return values if any(values.values()) else None
 
 
+def _rows(db: sqlite3.Connection, sql: str, params: tuple) -> list[dict]:
+    if db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+        (sql.split(" FROM ", 1)[1].split()[0],),
+    ).fetchone() is None:
+        return []
+    cursor = db.execute(sql, params)
+    names = [column[0] for column in cursor.description]
+    return [dict(zip(names, row)) for row in cursor.fetchall()]
+
+
+def vehicle_info(db: sqlite3.Connection, vehicle_id: int) -> dict:
+    """Master data, financing, warranties, insurance and odometer of a vehicle."""
+
+    vid = (int(vehicle_id),)
+    vehicle = (_rows(db, "SELECT vin, name, manufacturer, model, battery_capacity_kwh "
+                     "FROM vehicles WHERE vehicle_id = ?", vid) or [{}])[0]
+    details = (_rows(db, "SELECT vin, registration_number, make, model, first_registration, "
+                     "power_kw FROM vehicle_details WHERE vehicle_id = ?", vid) or [{}])[0]
+    financing = _rows(
+        db,
+        "SELECT financing_type, provider, start_date, end_date, duration_months, "
+        "regular_payment, annual_mileage, excess_km_rate, currency "
+        "FROM vehicle_financing WHERE vehicle_id = ? ORDER BY start_date DESC LIMIT 1",
+        vid,
+    )
+    warranties = _rows(
+        db,
+        "SELECT warranty_type, duration_years, mileage_limit_km "
+        "FROM vehicle_warranties WHERE vehicle_id = ?",
+        vid,
+    )
+    insurance = _rows(
+        db,
+        "SELECT provider, valid_from, valid_to FROM vehicle_insurance "
+        "WHERE vehicle_id = ? ORDER BY valid_to DESC LIMIT 1",
+        vid,
+    )
+    odometer = db.execute(
+        "SELECT json_extract(data, '$.end_odometer') FROM trips WHERE vehicle_id = ? "
+        "AND json_extract(data, '$.end_odometer') IS NOT NULL "
+        "ORDER BY json_extract(data, '$.start_time') DESC LIMIT 1",
+        vid,
+    ).fetchone()
+    return {
+        "vin": details.get("vin") or vehicle.get("vin"),
+        "name": vehicle.get("name"),
+        "make": details.get("make") or vehicle.get("manufacturer"),
+        "model": details.get("model") or vehicle.get("model"),
+        "registration_number": details.get("registration_number"),
+        "first_registration": details.get("first_registration"),
+        "power_kw": details.get("power_kw"),
+        "battery_capacity_kwh": vehicle.get("battery_capacity_kwh"),
+        "odometer_km": odometer[0] if odometer else None,
+        "financing": financing[0] if financing else None,
+        "warranties": warranties,
+        "insurance": insurance[0] if insurance else None,
+    }
+
+
 def trip_range(db: sqlite3.Connection, vehicle_id: int) -> tuple[str | None, str | None]:
     """First and last local day with a counted trip."""
 

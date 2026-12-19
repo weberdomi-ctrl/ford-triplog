@@ -158,3 +158,51 @@ async def test_costs_and_running_month_comparison(hass, car) -> None:
     # A finished month is compared in full.
     november = await _statistics(hass, entry_id=entry.entry_id, period="month", key="2026-11")
     assert november.result["previous_until"] is None
+
+
+async def test_vehicle_overview(hass, car) -> None:
+    entry, runtime = await setup_vehicle(hass, car)
+    storage = runtime["coordinator"].storage
+    vid = storage.database.vehicle_id
+    trip = _commute("20261201T070000", "2026-12-01T07:00:00+01:00", 20.0, 4.0)
+    trip["end_odometer"] = 41200
+    assert await storage.save_trip(trip)
+    with sqlite3.connect(storage.database.db_path) as db:
+        db.execute(
+            "INSERT OR REPLACE INTO vehicle_details (vehicle_id, vin, registration_number, make, model, "
+            "first_registration, power_kw, created_at, updated_at) VALUES "
+            "(?, 'TESTVIN0000000001', 'SG 12345', 'Ford', 'Explorer', '15.10.2024', 210, 'x', 'x')",
+            (vid,),
+        )
+        db.execute(
+            "INSERT INTO vehicle_financing (vehicle_id, financing_type, provider, start_date, "
+            "duration_months, first_payment, regular_payment, number_of_payments, annual_mileage, "
+            "currency, created_at, updated_at) VALUES "
+            "(?, 'leasing', 'Bank', '2024-10-15', 48, 0, 835.56, 48, 15000, 'CHF', 'x', 'x')",
+            (vid,),
+        )
+        db.execute(
+            "INSERT INTO vehicle_warranties (vehicle_id, warranty_type, duration_years, "
+            "mileage_limit_km, created_at, updated_at) VALUES "
+            "(?, 'hv_battery', 8, 160000, 'x', 'x'), (?, 'vehicle', 2, NULL, 'x', 'x')",
+            (vid, vid),
+        )
+
+    result = await _statistics(hass, entry_id=entry.entry_id, period="month", key="2026-12")
+    info = result.result["vehicle"]
+    assert info["vin"] == "TESTVIN0000000001"
+    assert info["first_registration"] == "2024-10-15"
+    assert info["odometer_km"] == 41200
+    financing = info["financing"]
+    assert financing["end_date"] == "2028-10-14"
+    assert financing["allowed_km"] == 60000
+    # 795 days since 15 Oct 2024 at 15,000 km a year.
+    assert financing["allowed_km_today"] == round(15000 * 795 / 365.25)
+    assert financing["driven_km"] == 41200
+    warranties = {w["type"]: w for w in info["warranties"]}
+    assert [w["type"] for w in info["warranties"]] == ["vehicle", "hv_battery"]
+    assert warranties["vehicle"]["end_date"] == "2026-10-15"
+    assert warranties["vehicle"]["days_left"] < 0
+    assert warranties["hv_battery"]["end_date"] == "2032-10-15"
+    assert warranties["hv_battery"]["km_left"] == 118800
+    assert info["insurance"] is None

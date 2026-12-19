@@ -2616,6 +2616,7 @@ class FordTriplogDatabase:
                     "vehicle_costs": statistics_views.vehicle_costs(
                         db, self.vehicle_id, prefix, first[:7] if first else None
                     ),
+                    "vehicle": statistics_views.vehicle_info(db, self.vehicle_id),
                     "first_day": first,
                     "last_day": last,
                 }
