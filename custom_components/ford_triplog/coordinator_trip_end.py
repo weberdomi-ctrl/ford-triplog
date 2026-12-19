@@ -25,6 +25,7 @@ TRIP_END_ROUTE_MAX_AGE_SECONDS = 20
 # parking) and must lie this far from the trip start (phone really moved).
 TRIP_END_TRACE_MAX_AGE_SECONDS = 300
 TRIP_END_TRACE_MIN_START_DISTANCE_METERS = 200
+TRIP_END_TRACE_TAIL_POINTS = 30
 # A vehicle fix published after ignition OFF still marks the parking spot
 # while the odometer has not changed.
 TRIP_END_VEHICLE_MAX_LATE_SECONDS = 900
@@ -380,36 +381,51 @@ class TripEndMixin:
         )
 
     def _trace_trip_end(
-        self, route_point: dict[str, Any] | None, stop_at: datetime | None,
+        self,
+        route_points: list[dict[str, Any]] | None,
+        stop_at: datetime | None,
     ) -> dict[str, Any] | None:
-        """Last phone trace point usable as trip end, or None."""
-        if not isinstance(route_point, dict) or stop_at is None:
+        """Newest usable phone trace point as trip end, or None.
+
+        The very last point is often unusable: in a garage or right after
+        parking the Companion App reports gps_accuracy 0 (no fix). Earlier
+        points of the same tail are used as long as they are recent enough.
+        """
+        if stop_at is None:
             return None
-        latitude = optional_float(route_point.get("latitude"))
-        longitude = optional_float(route_point.get("longitude"))
-        point_time = dt_util.parse_datetime(str(route_point.get("timestamp") or ""))
-        if latitude is None or longitude is None or point_time is None:
-            return None
-        if point_time.tzinfo is None:
-            point_time = point_time.replace(tzinfo=dt_util.UTC)
-        age = (stop_at - point_time).total_seconds()
-        if age < -5 or age > TRIP_END_TRACE_MAX_AGE_SECONDS:
-            return None
-        if "gps_accuracy" in route_point:
-            accuracy = gps_numeric(route_point.get("gps_accuracy"))
-            if accuracy is None or accuracy <= 0 or accuracy > 35:
-                return None
         trip = self.current_trip
         start_latitude = optional_float(getattr(trip, "start_latitude", None))
         start_longitude = optional_float(getattr(trip, "start_longitude", None))
         if start_latitude is None or start_longitude is None:
             return None
-        # A phone that stayed behind ends where the trip started.
-        if self._distance_meters(
-            start_latitude, start_longitude, latitude, longitude,
-        ) < TRIP_END_TRACE_MIN_START_DISTANCE_METERS:
-            return None
-        return {**route_point, "latitude": latitude, "longitude": longitude}
+        for route_point in reversed(route_points or []):
+            if not isinstance(route_point, dict):
+                continue
+            latitude = optional_float(route_point.get("latitude"))
+            longitude = optional_float(route_point.get("longitude"))
+            point_time = dt_util.parse_datetime(
+                str(route_point.get("timestamp") or "")
+            )
+            if latitude is None or longitude is None or point_time is None:
+                continue
+            if point_time.tzinfo is None:
+                point_time = point_time.replace(tzinfo=dt_util.UTC)
+            age = (stop_at - point_time).total_seconds()
+            if age < -5:
+                continue
+            if age > TRIP_END_TRACE_MAX_AGE_SECONDS:
+                return None
+            if "gps_accuracy" in route_point:
+                accuracy = gps_numeric(route_point.get("gps_accuracy"))
+                if accuracy is None or accuracy <= 0 or accuracy > 35:
+                    continue
+            # A phone that stayed behind ends where the trip started.
+            if self._distance_meters(
+                start_latitude, start_longitude, latitude, longitude,
+            ) < TRIP_END_TRACE_MIN_START_DISTANCE_METERS:
+                return None
+            return {**route_point, "latitude": latitude, "longitude": longitude}
+        return None
 
     async def _validate_trip_end_gps(
         self,
@@ -678,7 +694,17 @@ class TripEndMixin:
         # the vehicle snapshot is the last Ford position, which can be stale
         # (FordPass sometimes reports the previous parking spot). The end of
         # the recorded phone trace is then the better trip end.
-        trace_end = self._trace_trip_end(route_point, stop_at)
+        trace_tail = [route_point] if route_point else []
+        if self.route_tracker is not None and hasattr(
+            self.route_tracker, "get_recent_points"
+        ):
+            trace_tail = self.route_tracker.get_recent_points(
+                TRIP_END_TRACE_TAIL_POINTS,
+                end_state=end_state,
+                end_time=stop_at,
+                trip_distance_km=self._route_distance_hint(end_state),
+            ) or trace_tail
+        trace_end = self._trace_trip_end(trace_tail, stop_at)
         if trace_end is not None:
             previous = (end_state.get("latitude"), end_state.get("longitude"))
             end_state["latitude"] = trace_end["latitude"]
