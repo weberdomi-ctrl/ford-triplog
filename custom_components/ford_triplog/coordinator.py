@@ -87,6 +87,7 @@ from .const import (
     CONF_OUTSIDE_TEMPERATURE,
     CONF_OUTSIDE_TEMPERATURE_OPEN_METEO,
     CONF_JOURNEY_HOME_ZONE,
+    CONF_CHARGE_LOG,
     CONF_LAST_CHARGE,
     DEFAULT_CHARGE_MATCH_TIMEOUT,
     DEFAULT_LAST_CHARGE_STABLE_TIME,
@@ -102,6 +103,7 @@ from .const import (
 
 from .coordinator_charging_sites import ChargingSiteMixin
 from .coordinator_last_charge import LastChargeMixin
+from .coordinator_charge_log import ChargeLogMixin
 from .coordinator_charge_meters import ChargeMeterMixin
 from .coordinator_charge_session import ChargeSessionMixin
 
@@ -147,6 +149,7 @@ DEFAULT_HOME_TARIFF_CURRENCY = "CHF"
 
 
 class FordTriplogCoordinator(
+    ChargeLogMixin,
     ChargingSiteMixin,
     LastChargeMixin,
     ChargeMeterMixin,
@@ -269,6 +272,10 @@ class FordTriplogCoordinator(
         self.last_charge_entity: str | None = config.get(CONF_LAST_CHARGE)
         self.last_charge_snapshot: dict[str, Any] | None = None
         self.last_charge_signature: str | None = None
+
+        # FordPass charge log (auto-detected): last sessions with stable IDs.
+        self.charge_log_entity: str | None = config.get(CONF_CHARGE_LOG)
+        self.charge_log_signature: str | None = None
 
         # Last Charge stabilization infrastructure.
         # Phase 3 waits for the complete Last Charge dataset to stabilize
@@ -613,6 +620,7 @@ class FordTriplogCoordinator(
                 self.config.get("charging"),
                 self.plug_entity,
                 self.last_charge_entity,
+                self.charge_log_entity,
             ) if e
         ]
 
@@ -660,6 +668,14 @@ class FordTriplogCoordinator(
         # recover a very recent FordPass Last Charge that is not represented
         # in SQLite (for example after a stale current_charge blocked start).
         await self._async_reconcile_last_charge_archive()
+
+        # Link, correct or recover charges from the FordPass charge log. If the
+        # FordPass entity is not available yet, its first state change runs
+        # this again.
+        if self.charge_log_entity:
+            charge_log = self.hass.states.get(self.charge_log_entity)
+            self.charge_log_signature = self._charge_log_signature(charge_log)
+            await self._async_reconcile_charge_log_unlocked()
 
         # Resume a pending completed charging session from recovery. The
         # timeout is measured from the recorded charge end time, so a Home
@@ -982,6 +998,14 @@ class FordTriplogCoordinator(
             and event_entity_id == self.last_charge_entity
         ):
             self._handle_last_charge_state_change(
+                event.data.get("new_state")
+            )
+
+        if (
+            self.charge_log_entity
+            and event_entity_id == self.charge_log_entity
+        ):
+            self._handle_charge_log_state_change(
                 event.data.get("new_state")
             )
 

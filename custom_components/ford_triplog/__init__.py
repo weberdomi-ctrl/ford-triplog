@@ -28,6 +28,7 @@ PLATFORMS: list[Platform] = [
 
 from .const import (
     CONF_BATTERY_CAPACITY,
+    CONF_CHARGE_LOG,
     CONF_PLUG_STATUS,
     CONF_VEHICLE_ID,
     CONF_VEHICLE_NAME,
@@ -67,6 +68,7 @@ from .route_tracker import FordTriplogRouteTracker
 from .vehicle_identity import (
     FordTriplogVehicleIdentity,
     async_detect_vehicle_identity,
+    async_detect_vehicle_charge_log_entity,
     async_detect_vehicle_plug_entity,
 )
 from .vehicle_context import (
@@ -358,24 +360,6 @@ async def async_setup_entry(
         config,
     )
 
-    # Ford Connect/FordPass expose a separate EV plug-state sensor. Detect it
-    # automatically on the already selected vehicle device instead of adding
-    # another user-facing config-flow field. Other adapters keep the existing
-    # charging-state-only lifecycle.
-    plug_entity = async_detect_vehicle_plug_entity(hass, config, identity)
-    if plug_entity:
-        config[CONF_PLUG_STATUS] = plug_entity
-        _LOGGER.info(
-            "Ford Triplog plug-status capability detected: %s",
-            plug_entity,
-        )
-    else:
-        config.pop(CONF_PLUG_STATUS, None)
-        _LOGGER.debug(
-            "Ford Triplog plug-status capability not available for source=%s",
-            identity.source or "unknown",
-        )
-
     storage = FordTriplogStorage(
         hass,
         vehicle_id=vehicle_id,
@@ -397,6 +381,42 @@ async def async_setup_entry(
             or vehicle
         )
         notify_vehicle_list_updated(hass)
+
+    # Detect optional capabilities only now: the orphan cleanup above may
+    # rebuild ``config`` from the ConfigEntry, which would drop them.
+    #
+    # Ford Connect/FordPass expose a separate EV plug-state sensor. Detect it
+    # automatically on the already selected vehicle device instead of adding
+    # another user-facing config-flow field. Other adapters keep the existing
+    # charging-state-only lifecycle.
+    plug_entity = async_detect_vehicle_plug_entity(hass, config, identity)
+    if plug_entity:
+        config[CONF_PLUG_STATUS] = plug_entity
+        _LOGGER.info(
+            "Ford Triplog plug-status capability detected: %s",
+            plug_entity,
+        )
+    else:
+        config.pop(CONF_PLUG_STATUS, None)
+        _LOGGER.debug(
+            "Ford Triplog plug-status capability not available for source=%s",
+            identity.source or "unknown",
+        )
+
+    # FordPass also exposes a charge log with the last charging sessions and a
+    # stable ID per session. It makes FordPass matching exact and lets missed
+    # sessions be recovered. Detected like the plug sensor.
+    charge_log_entity = async_detect_vehicle_charge_log_entity(
+        hass, config, identity
+    )
+    if charge_log_entity:
+        config[CONF_CHARGE_LOG] = charge_log_entity
+        _LOGGER.info(
+            "Ford Triplog charge-log capability detected: %s",
+            charge_log_entity,
+        )
+    else:
+        config.pop(CONF_CHARGE_LOG, None)
 
     # 2.7-dev04: SQLite setup migrates global periods once. Each runtime
     # receives only the periods assigned to its vehicle.
