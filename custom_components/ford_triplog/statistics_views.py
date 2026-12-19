@@ -38,6 +38,15 @@ def _address(key: str) -> str:
     return _TEXT.format(key=key)
 
 
+def _city(key: str) -> str:
+    return (
+        f"CASE json_type(t.data, '$.{key}') WHEN 'object' THEN "
+        f"COALESCE(json_extract(t.data, '$.{key}.city'), "
+        f"json_extract(t.data, '$.{key}.town'), "
+        f"json_extract(t.data, '$.{key}.village')) END"
+    )
+
+
 def ensure_views(db: sqlite3.Connection) -> None:
     """(Re)create the statistics views and their supporting objects."""
 
@@ -116,6 +125,8 @@ def ensure_views(db: sqlite3.Connection) -> None:
                 json_extract(t.data, '$.end_longitude') AS end_longitude,
                 {_address('start_address').replace('data', 't.data')} AS start_address,
                 {_address('end_address').replace('data', 't.data')} AS end_address,
+                {_city('start_address')} AS start_city,
+                {_city('end_address')} AS end_city,
                 c.start_outside_temp_c,
                 c.end_outside_temp_c,
                 c.avg_outside_temp_c,
@@ -190,6 +201,8 @@ def ensure_views(db: sqlite3.Connection) -> None:
             json_extract(ch.data, '$.energy_source') AS energy_source,
             CAST(json_extract(ch.data, '$.energy_billed_kwh') AS REAL) AS billed_kwh,
             CAST(json_extract(ch.data, '$.cost_total') AS REAL) AS cost_total,
+            upper(json_extract(ch.data, '$.currency')) AS currency,
+            COALESCE(json_extract(ch.data, '$.cost_source'), 'none') AS cost_source,
             json_extract(ch.data, '$.charging_type') AS charging_type,
             json_extract(ch.data, '$.site_name') AS site_name,
             json_extract(ch.data, '$.provider') AS provider,
@@ -222,17 +235,21 @@ def set_default_capacity(
 
 def trip_totals(
     db: sqlite3.Connection, vehicle_id: int, prefix: str | None = None,
+    until: str | None = None,
 ) -> dict[str, float | int | None]:
     """Totals of counted trips, optionally limited to a date prefix.
 
     ``prefix`` is ``"2026"`` for a year or ``"2026-12"`` for a month.
+    ``until`` (exclusive, ``"2026-11-20"``) cuts the period short, so a
+    running month can be compared with the same days of the month before.
     """
 
     where = "vehicle_id = ? AND include_in_statistics"
     params: list = [int(vehicle_id)]
     if prefix:
         where += " AND start_time >= ? AND start_time < ?"
-        params += [prefix, _next_prefix(prefix)]
+        end = _next_prefix(prefix)
+        params += [prefix, min(end, until) if until else end]
     row = db.execute(
         f"""
         SELECT
@@ -260,6 +277,237 @@ def trip_totals(
         "longest_trip_km": round(float(longest), 1) if longest is not None else None,
         "driving_days": int(days or 0),
     }
+
+
+# Breakdown below a period: days of a month, months of a year, years overall.
+_BREAKDOWN = {"month": "day", "year": "month", "all": "year"}
+
+
+def trip_breakdown(
+    db: sqlite3.Connection, vehicle_id: int, period: str, prefix: str | None,
+) -> list[dict]:
+    """Per-day, per-month or per-year rows of counted trips in a period."""
+
+    key = _BREAKDOWN[period]
+    where = "vehicle_id = ? AND include_in_statistics"
+    params: list = [int(vehicle_id)]
+    if prefix:
+        where += " AND start_time >= ? AND start_time < ?"
+        params += [prefix, _next_prefix(prefix)]
+    rows = db.execute(
+        f"""
+        SELECT {key},
+            COUNT(*),
+            ROUND(SUM(distance_km), 1),
+            SUM(duration_seconds),
+            ROUND(SUM(CASE WHEN distance_km > 0 THEN energy_kwh ELSE 0 END), 2),
+            ROUND(AVG(avg_outside_temp_c), 1)
+        FROM v_trips WHERE {where} AND {key} IS NOT NULL
+        GROUP BY {key} ORDER BY {key}
+        """,
+        params,
+    ).fetchall()
+    result = []
+    for label, count, distance, duration, energy, temperature in rows:
+        result.append({
+            "key": label,
+            "trip_count": int(count),
+            "distance_km": float(distance or 0),
+            "duration_seconds": int(duration or 0),
+            "energy_kwh": float(energy or 0),
+            "consumption_kwh_100km": (
+                round(float(energy) * 100.0 / float(distance), 1)
+                if distance and energy is not None else None
+            ),
+            "avg_outside_temp_c": temperature,
+        })
+    return result
+
+
+def period_trips(
+    db: sqlite3.Connection, vehicle_id: int, prefix: str | None,
+) -> list[dict]:
+    """Counted trips of a period with the fields the statistics tab lists."""
+
+    where = "vehicle_id = ? AND include_in_statistics"
+    params: list = [int(vehicle_id)]
+    if prefix:
+        where += " AND start_time >= ? AND start_time < ?"
+        params += [prefix, _next_prefix(prefix)]
+    db.row_factory = sqlite3.Row
+    try:
+        return [
+            dict(row) for row in db.execute(
+                f"""
+                SELECT trip_id, start_time, day, distance_km, duration_seconds,
+                    energy_kwh, start_latitude, start_longitude, end_latitude,
+                    end_longitude, start_address, end_address, start_city, end_city,
+                    avg_outside_temp_c
+                FROM v_trips WHERE {where} ORDER BY start_time
+                """,
+                params,
+            )
+        ]
+    finally:
+        db.row_factory = None
+
+
+# Where a charge was paid: tariffs of the user's own places, else on the road.
+_CHARGE_PLACE = (
+    "CASE cost_source WHEN 'home_tariff' THEN 'home' "
+    "WHEN 'work_tariff' THEN 'work' ELSE 'external' END"
+)
+
+
+def charge_costs(
+    db: sqlite3.Connection, vehicle_id: int, prefix: str | None,
+) -> list[dict]:
+    """Counted charges of a period per place (home, work, external) and currency."""
+
+    where = "vehicle_id = ? AND include_in_statistics"
+    params: list = [int(vehicle_id)]
+    if prefix:
+        where += " AND start_time >= ? AND start_time < ?"
+        params += [prefix, _next_prefix(prefix)]
+    rows = db.execute(
+        f"""
+        SELECT {_CHARGE_PLACE} AS place, currency,
+            COUNT(*),
+            ROUND(COALESCE(SUM(energy_kwh), 0), 2),
+            ROUND(SUM(billed_kwh), 2),
+            ROUND(SUM(cost_total), 2),
+            ROUND(SUM(CASE WHEN cost_total IS NOT NULL
+                THEN COALESCE(billed_kwh, energy_kwh) END), 2)
+        FROM v_charges WHERE {where}
+        GROUP BY place, currency
+        ORDER BY CASE place WHEN 'home' THEN 0 WHEN 'work' THEN 1 ELSE 2 END
+        """,
+        params,
+    ).fetchall()
+    result = []
+    for place, currency, count, energy, billed, cost, priced_kwh in rows:
+        result.append({
+            "place": place,
+            "currency": currency,
+            "charge_count": int(count),
+            "energy_kwh": float(energy or 0),
+            "billed_kwh": billed,
+            "cost": cost,
+            "price_per_kwh": (
+                round(cost / priced_kwh, 4) if cost is not None and priced_kwh else None
+            ),
+        })
+    return result
+
+
+VEHICLE_COST_FIELDS = (
+    "financing", "insurance", "road_tax", "maintenance_repairs",
+    "tolls_vignettes", "other_costs",
+)
+
+
+def vehicle_costs(
+    db: sqlite3.Connection, vehicle_id: int, prefix: str | None,
+    from_month: str | None = None,
+) -> dict[str, float] | None:
+    """Vehicle costs (TCO) of a period from ``v_vehicle_cost_monthly``.
+
+    ``from_month`` (``"2026-07"``) skips months before the first recorded
+    trip, so the cost per km does not divide a whole year of fixed costs
+    by the kilometres of a few months.
+    """
+
+    if db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'view' AND name = 'v_vehicle_cost_monthly'"
+    ).fetchone() is None:
+        return None
+    where = "vehicle_id = ?"
+    params: list = [int(vehicle_id)]
+    if prefix:
+        where += " AND month LIKE ?"
+        params.append(f"{prefix}%")
+    if from_month:
+        where += " AND month >= ?"
+        params.append(from_month)
+    sums = ", ".join(f"ROUND(COALESCE(SUM({name}), 0), 2)" for name in VEHICLE_COST_FIELDS)
+    row = db.execute(
+        f"SELECT COUNT(*), {sums} FROM v_vehicle_cost_monthly WHERE {where}", params
+    ).fetchone()
+    if not row[0]:
+        return None
+    values = dict(zip(VEHICLE_COST_FIELDS, row[1:]))
+    return values if any(values.values()) else None
+
+
+def _rows(db: sqlite3.Connection, sql: str, params: tuple) -> list[dict]:
+    if db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+        (sql.split(" FROM ", 1)[1].split()[0],),
+    ).fetchone() is None:
+        return []
+    cursor = db.execute(sql, params)
+    names = [column[0] for column in cursor.description]
+    return [dict(zip(names, row)) for row in cursor.fetchall()]
+
+
+def vehicle_info(db: sqlite3.Connection, vehicle_id: int) -> dict:
+    """Master data, financing, warranties, insurance and odometer of a vehicle."""
+
+    vid = (int(vehicle_id),)
+    vehicle = (_rows(db, "SELECT vin, name, manufacturer, model, battery_capacity_kwh "
+                     "FROM vehicles WHERE vehicle_id = ?", vid) or [{}])[0]
+    details = (_rows(db, "SELECT vin, registration_number, make, model, first_registration, "
+                     "power_kw FROM vehicle_details WHERE vehicle_id = ?", vid) or [{}])[0]
+    financing = _rows(
+        db,
+        "SELECT financing_type, provider, start_date, end_date, duration_months, "
+        "regular_payment, annual_mileage, excess_km_rate, currency "
+        "FROM vehicle_financing WHERE vehicle_id = ? ORDER BY start_date DESC LIMIT 1",
+        vid,
+    )
+    warranties = _rows(
+        db,
+        "SELECT warranty_type, duration_years, mileage_limit_km "
+        "FROM vehicle_warranties WHERE vehicle_id = ?",
+        vid,
+    )
+    insurance = _rows(
+        db,
+        "SELECT provider, valid_from, valid_to FROM vehicle_insurance "
+        "WHERE vehicle_id = ? ORDER BY valid_to DESC LIMIT 1",
+        vid,
+    )
+    odometer = db.execute(
+        "SELECT json_extract(data, '$.end_odometer') FROM trips WHERE vehicle_id = ? "
+        "AND json_extract(data, '$.end_odometer') IS NOT NULL "
+        "ORDER BY json_extract(data, '$.start_time') DESC LIMIT 1",
+        vid,
+    ).fetchone()
+    return {
+        "vin": details.get("vin") or vehicle.get("vin"),
+        "name": vehicle.get("name"),
+        "make": details.get("make") or vehicle.get("manufacturer"),
+        "model": details.get("model") or vehicle.get("model"),
+        "registration_number": details.get("registration_number"),
+        "first_registration": details.get("first_registration"),
+        "power_kw": details.get("power_kw"),
+        "battery_capacity_kwh": vehicle.get("battery_capacity_kwh"),
+        "odometer_km": odometer[0] if odometer else None,
+        "financing": financing[0] if financing else None,
+        "warranties": warranties,
+        "insurance": insurance[0] if insurance else None,
+    }
+
+
+def trip_range(db: sqlite3.Connection, vehicle_id: int) -> tuple[str | None, str | None]:
+    """First and last local day with a counted trip."""
+
+    row = db.execute(
+        "SELECT MIN(day), MAX(day) FROM v_trips "
+        "WHERE vehicle_id = ? AND include_in_statistics",
+        (int(vehicle_id),),
+    ).fetchone()
+    return row[0], row[1]
 
 
 def _next_prefix(prefix: str) -> str:

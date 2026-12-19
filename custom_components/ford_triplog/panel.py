@@ -1,7 +1,7 @@
 """Home Assistant sidebar and archive access for Ford Triplog."""
 
 from asyncio import Lock
-from datetime import date
+from datetime import date, timedelta
 from math import isfinite
 import hashlib
 from pathlib import Path
@@ -533,17 +533,235 @@ async def async_charge_power(hass, connection, msg):
     })
 
 
-def _script_version(script: Path) -> str:
-    """Cache key for the panel script: build plus a content hash.
+def _period_prefix(period: str, key: str | None) -> tuple[str | None, str | None]:
+    """Validated date prefix of a statistics period and of the one before."""
+    today = dt_util.now().date()
+    if period == "all":
+        return None, None
+    if period == "year":
+        year = int(key) if key else today.year
+        if not 1990 <= year <= 2200:
+            raise ValueError(key)
+        return f"{year:04d}", f"{year - 1:04d}"
+    year, month = (int(part) for part in key.split("-")) if key else (today.year, today.month)
+    if not (1990 <= year <= 2200 and 1 <= month <= 12):
+        raise ValueError(key)
+    previous = (year - 1, 12) if month == 1 else (year, month - 1)
+    return f"{year:04d}-{month:02d}", f"{previous[0]:04d}-{previous[1]:02d}"
 
-    Test and beta builds often keep the same BUILD while logbook.js changes;
-    the hash makes the browser load the new script without Ctrl+F5.
+
+def _vehicle_overview(info: dict | None) -> dict | None:
+    """Vehicle master data with computed end dates for the statistics tab."""
+    from calendar import monthrange
+
+    from .vehicle_warranty import _parse_date, warranty_end_date
+
+    if not info:
+        return None
+    today = dt_util.now().date()
+    first = _parse_date(info.get("first_registration"))
+    info["first_registration"] = first.isoformat() if first else info.get("first_registration")
+    odometer = info.get("odometer_km")
+
+    financing = info.get("financing")
+    if financing:
+        start = _parse_date(financing.get("start_date"))
+        end = _parse_date(financing.get("end_date"))
+        months = financing.get("duration_months") or 0
+        if end is None and start and months:
+            years, month = divmod(start.month - 1 + int(months), 12)
+            target_year = start.year + years
+            day = min(start.day, monthrange(target_year, month + 1)[1])
+            end = date(target_year, month + 1, day) - timedelta(days=1)
+        financing["end_date"] = end.isoformat() if end else None
+        financing["days_left"] = (end - today).days if end else None
+        annual = financing.get("annual_mileage")
+        if annual and start and months:
+            financing["allowed_km"] = round(annual * int(months) / 12)
+            elapsed = max(0, (min(today, end or today) - start).days)
+            financing["allowed_km_today"] = round(annual * elapsed / 365.25)
+            # Without the odometer at contract start, the reading counts as the
+            # contract mileage only for new vehicles (start near registration).
+            if odometer is not None and first and abs((start - first).days) <= 90:
+                financing["driven_km"] = odometer
+                # Linear projection to the contract end at the pace so far.
+                total = (end - start).days if end else 0
+                if elapsed >= 30 and total > elapsed:
+                    projected = round(odometer * total / elapsed)
+                    financing["projected_km"] = projected
+                    financing["projected_excess_km"] = projected - financing["allowed_km"]
+                    rate = financing.get("excess_km_rate")
+                    if rate and projected > financing["allowed_km"]:
+                        financing["projected_excess_cost"] = round(
+                            (projected - financing["allowed_km"]) * rate, 2
+                        )
+
+    warranties = []
+    labels = {"vehicle": 0, "ev_components": 1, "hv_battery": 2}
+    for warranty in sorted(info.get("warranties") or [], key=lambda w: labels.get(w["warranty_type"], 9)):
+        end = warranty_end_date(info["first_registration"], warranty.get("duration_years"))
+        warranties.append({
+            "type": warranty["warranty_type"],
+            "end_date": end,
+            "days_left": (date.fromisoformat(end) - today).days if end else None,
+            "mileage_limit_km": warranty.get("mileage_limit_km"),
+            "km_left": (
+                warranty["mileage_limit_km"] - odometer
+                if warranty.get("mileage_limit_km") and odometer is not None else None
+            ),
+        })
+    info["warranties"] = warranties
+
+    insurance = info.get("insurance")
+    if insurance:
+        end = _parse_date(insurance.get("valid_to"))
+        insurance["valid_to"] = end.isoformat() if end else insurance.get("valid_to")
+        insurance["days_left"] = (end - today).days if end else None
+    return info
+
+
+def _running_period_until(
+    period: str, prefix: str | None, previous: str | None,
+) -> str | None:
+    """Exclusive end in the previous period matching today, or None.
+
+    In the running month, December 1–19 is compared with November 1–19
+    (until ``"2026-11-20"``); in the running year, with the year before
+    up to the same date. Finished periods are compared in full.
     """
+    if not prefix or not previous:
+        return None
+    today = dt_util.now().date()
+    if period == "month" and prefix == today.strftime("%Y-%m"):
+        return f"{previous}-{today.day + 1:02d}"
+    if period == "year" and prefix == str(today.year):
+        try:
+            same_day = today.replace(year=today.year - 1)
+        except ValueError:  # 29 February
+            same_day = today.replace(year=today.year - 1, day=28)
+        return (same_day + timedelta(days=1)).isoformat()
+    return None
+
+
+def _place_label(hass: HomeAssistant, trip: dict, endpoint: str) -> str:
+    """Zone name, else town, else the last part of the address."""
+    zone = _zone_name(
+        hass, trip.get(f"{endpoint}_latitude"), trip.get(f"{endpoint}_longitude")
+    )
+    if zone:
+        return zone
+    if trip.get(f"{endpoint}_city"):
+        return str(trip[f"{endpoint}_city"])
+    address = trip.get(f"{endpoint}_address")
+    if not address:
+        return "?"
+    parts = [part.strip() for part in str(address).split(",") if part.strip()]
+    return parts[-1] if parts else "?"
+
+
+def _driving_statistics(hass: HomeAssistant, data: dict) -> dict:
+    """Top trips, frequent routes and destinations of a period."""
+    trips = data.pop("trips")
+    for trip in trips:
+        trip["from"] = _place_label(hass, trip, "start")
+        trip["to"] = _place_label(hass, trip, "end")
+    driven = [trip for trip in trips if (trip.get("distance_km") or 0) > 0]
+
+    def summary(trip):
+        distance = trip["distance_km"]
+        energy = trip.get("energy_kwh")
+        return {
+            "trip_id": trip["trip_id"],
+            "start_time": trip["start_time"],
+            "from": trip["from"],
+            "to": trip["to"],
+            "distance_km": round(distance, 1),
+            "duration_seconds": trip.get("duration_seconds"),
+            "consumption_kwh_100km": (
+                round(energy * 100 / distance, 1) if energy is not None else None
+            ),
+        }
+
+    routes: dict[tuple[str, str], dict] = {}
+    destinations: dict[str, dict] = {}
+    for trip in driven:
+        route = routes.setdefault((trip["from"], trip["to"]), {
+            "from": trip["from"], "to": trip["to"], "count": 0,
+            "distance_km": 0.0, "energy_kwh": 0.0,
+        })
+        route["count"] += 1
+        route["distance_km"] += trip["distance_km"]
+        route["energy_kwh"] += trip.get("energy_kwh") or 0.0
+        destination = destinations.setdefault(trip["to"], {"name": trip["to"], "count": 0})
+        destination["count"] += 1
+    for route in routes.values():
+        route["consumption_kwh_100km"] = (
+            round(route["energy_kwh"] * 100 / route["distance_km"], 1)
+            if route["distance_km"] else None
+        )
+        route["distance_km"] = round(route["distance_km"], 1)
+        route.pop("energy_kwh")
+
+    data["top_trips"] = [
+        summary(trip) for trip in sorted(
+            driven, key=lambda trip: trip["distance_km"], reverse=True
+        )[:5]
+    ]
+    data["top_routes"] = sorted(
+        routes.values(), key=lambda route: (route["count"], route["distance_km"]),
+        reverse=True,
+    )[:8]
+    data["top_destinations"] = sorted(
+        destinations.values(), key=lambda item: item["count"], reverse=True
+    )[:8]
+    return data
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "ford_triplog/statistics",
+    vol.Optional("entry_id"): str,
+    vol.Optional("period", default="month"): vol.In(["month", "year", "all"]),
+    vol.Optional("key"): str,
+})
+@websocket_api.async_response
+async def async_statistics(hass, connection, msg):
+    """Driving statistics of one vehicle for a month, a year or overall."""
+    vehicles = _vehicles(hass)
+    entry_id = msg.get("entry_id")
+    if entry_id is not None and entry_id not in vehicles:
+        connection.send_error(msg["id"], "not_found", "Vehicle is unavailable")
+        return
+    entry_id = entry_id or next(iter(vehicles), None)
+    period = msg.get("period", "month")
     try:
-        digest = hashlib.sha256(script.read_bytes()).hexdigest()[:10]
-    except OSError:
-        return str(BUILD)
-    return f"{BUILD}-{digest}"
+        if period not in ("month", "year", "all"):
+            raise ValueError(period)
+        prefix, previous = _period_prefix(period, msg.get("key"))
+    except (TypeError, ValueError):
+        connection.send_error(msg["id"], "invalid_format", "Invalid period")
+        return
+    result = {
+        "vehicles": vehicles, "entry_id": entry_id, "period": period, "key": prefix,
+    }
+    database = None
+    if entry_id:
+        coordinator = hass.data[DOMAIN][entry_id].get("coordinator")
+        database = getattr(getattr(coordinator, "storage", None), "database", None)
+    if database is None or not hasattr(database, "load_trip_statistics"):
+        connection.send_result(msg["id"], result)
+        return
+    data = await database.load_trip_statistics(period, prefix)
+    data["vehicle"] = _vehicle_overview(data.get("vehicle"))
+    result.update(_driving_statistics(hass, data))
+    result["previous_key"] = previous
+    # A running month or year is compared with the same days before.
+    until = _running_period_until(period, prefix, previous)
+    result["previous_until"] = until
+    result["previous_totals"] = (
+        await database.load_trip_totals(previous, until) if previous else None
+    )
+    result["currency"] = str(hass.config.currency or "CHF").upper()
+    connection.send_result(msg["id"], result)
 
 
 async def async_register_logbook(hass: HomeAssistant) -> None:
@@ -562,6 +780,7 @@ async def async_register_logbook(hass: HomeAssistant) -> None:
             websocket_api.async_register_command(hass, async_attach_receipt)
             websocket_api.async_register_command(hass, async_edit_charge)
             websocket_api.async_register_command(hass, async_charge_power)
+            websocket_api.async_register_command(hass, async_statistics)
             domain_data[_API_REGISTERED] = True
         if not domain_data.get("_logbook_panel_registered"):
             script_version = await hass.async_add_executor_job(

@@ -2561,14 +2561,16 @@ class FordTriplogDatabase:
         except Exception:
             _LOGGER.exception("Unable to store the statistics battery capacity")
 
-    async def load_trip_totals(self, prefix: str | None = None) -> dict[str, Any]:
+    async def load_trip_totals(
+        self, prefix: str | None = None, until: str | None = None,
+    ) -> dict[str, Any]:
         """Trip totals from the statistics views (all, a year or a month)."""
 
-        self._log_read(f"view=v_trips prefix={prefix or 'all'}")
+        self._log_read(f"view=v_trips prefix={prefix or 'all'} until={until}")
 
         def _read() -> dict[str, Any]:
             with sqlite3.connect(self.db_path) as db:
-                return statistics_views.trip_totals(db, self.vehicle_id, prefix)
+                return statistics_views.trip_totals(db, self.vehicle_id, prefix, until)
 
         return await self.hass.async_add_executor_job(_read)
 
@@ -2593,6 +2595,31 @@ class FordTriplogDatabase:
                     params.append(f"{prefix}%")
                 sql += f" ORDER BY {key}"
                 return [dict(row) for row in db.execute(sql, params)]
+
+        return await self.hass.async_add_executor_job(_read)
+
+    async def load_trip_statistics(self, period: str, prefix: str | None) -> dict[str, Any]:
+        """Totals, breakdown, trips and data range of one statistics period."""
+
+        self._log_read(f"view=v_trips statistics period={period} prefix={prefix or 'all'}")
+
+        def _read() -> dict[str, Any]:
+            with sqlite3.connect(self.db_path) as db:
+                first, last = statistics_views.trip_range(db, self.vehicle_id)
+                return {
+                    "totals": statistics_views.trip_totals(db, self.vehicle_id, prefix),
+                    "breakdown": statistics_views.trip_breakdown(
+                        db, self.vehicle_id, period, prefix
+                    ),
+                    "trips": statistics_views.period_trips(db, self.vehicle_id, prefix),
+                    "charge_costs": statistics_views.charge_costs(db, self.vehicle_id, prefix),
+                    "vehicle_costs": statistics_views.vehicle_costs(
+                        db, self.vehicle_id, prefix, first[:7] if first else None
+                    ),
+                    "vehicle": statistics_views.vehicle_info(db, self.vehicle_id),
+                    "first_day": first,
+                    "last_day": last,
+                }
 
         return await self.hass.async_add_executor_job(_read)
 
