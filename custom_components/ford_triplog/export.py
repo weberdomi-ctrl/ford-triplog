@@ -48,6 +48,13 @@ TRIP_EXPORT_FIELDS = (
     "start_longitude",
     "end_latitude",
     "end_longitude",
+    "start_outside_temp_c",
+    "end_outside_temp_c",
+    "avg_outside_temp_c",
+    "preconditioned",
+    "preconditioning_minutes",
+    "preconditioning_on_grid",
+    "start_plug_connected",
 )
 
 
@@ -307,6 +314,15 @@ def _trip_row(trip: dict[str, Any]) -> dict[str, Any]:
         "start_longitude": _csv_value(trip.get("start_longitude")),
         "end_latitude": _csv_value(trip.get("end_latitude")),
         "end_longitude": _csv_value(trip.get("end_longitude")),
+        **{
+            key: _csv_value(trip.get(key))
+            for key in (
+                "start_outside_temp_c", "end_outside_temp_c",
+                "avg_outside_temp_c", "preconditioned",
+                "preconditioning_minutes", "preconditioning_on_grid",
+                "start_plug_connected",
+            )
+        },
     }
 
 

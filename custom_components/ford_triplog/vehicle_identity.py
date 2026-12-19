@@ -57,6 +57,7 @@ class FordTriplogVehicleIdentity:
 
 _SUPPORTED_PLUG_STATUS_SOURCES = {"fordconnect_query", "fordpass"}
 _SUPPORTED_CHARGE_LOG_SOURCES = {"fordpass"}
+_SUPPORTED_CHARGE_POWER_SOURCES = {"fordpass"}
 
 
 def _registry_token(value: Any) -> str:
@@ -121,6 +122,23 @@ def _charge_log_candidate_score(entity_entry: Any) -> int:
     if values["original_name"] in {"ladelog", "chargelog", "energytransferlog"}:
         score = max(score, 90)
     return score
+
+
+def _charge_power_candidate_score(entity_entry: Any) -> int:
+    """Return how likely one registry entity is the FordPass charging power.
+
+    FordPass exposes the current charging power in kW as ``elvehchargingpower``.
+    """
+    translation_key = _registry_token(
+        getattr(entity_entry, "translation_key", None)
+    )
+    if translation_key == "elvehchargingpower":
+        return 120
+    for key, score in (("unique_id", 110), ("entity_id", 100)):
+        value = _registry_token(getattr(entity_entry, key, None))
+        if value.endswith("elvehchargingpower"):
+            return score
+    return 0
 
 
 def _async_detect_vehicle_device_sensor(
@@ -209,6 +227,21 @@ def async_detect_vehicle_charge_log_entity(
         identity,
         _SUPPORTED_CHARGE_LOG_SOURCES,
         _charge_log_candidate_score,
+    )
+
+
+def async_detect_vehicle_charge_power_entity(
+    hass: HomeAssistant,
+    config: dict[str, Any],
+    identity: FordTriplogVehicleIdentity | None = None,
+) -> str | None:
+    """Auto-detect the optional FordPass charging power sensor (kW)."""
+    return _async_detect_vehicle_device_sensor(
+        hass,
+        config,
+        identity,
+        _SUPPORTED_CHARGE_POWER_SOURCES,
+        _charge_power_candidate_score,
     )
 
 

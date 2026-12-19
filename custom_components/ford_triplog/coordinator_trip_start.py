@@ -422,6 +422,13 @@ class TripStartMixin:
             address=addr,
         )
 
+        if self.climate_tracker is not None:
+            climate = await self.climate_tracker.async_start_snapshot(
+                state.get("latitude"), state.get("longitude")
+            )
+            self.current_trip.apply_climate(climate)
+            _LOGGER.info("Trip climate at start: %s", climate)
+
         provisional_start = self._trip_start_gps_is_stale(
             self.current_trip,
             state,
