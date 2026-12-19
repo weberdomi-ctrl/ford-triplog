@@ -570,6 +570,9 @@ class FordTriplogCoordinator(
 
     async def async_setup(self):
         await self.storage.async_setup()
+        database = getattr(self.storage, "database", None)
+        if database is not None and hasattr(database, "set_statistics_capacity"):
+            await database.set_statistics_capacity(self.battery_capacity)
         await self.charging_cost_calculator.async_load_zone_tariff_cache()
         await self.user_charging_site_storage.async_setup()
         await self.user_place_storage.async_setup()

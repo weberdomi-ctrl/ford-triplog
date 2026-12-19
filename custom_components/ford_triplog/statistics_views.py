@@ -1,0 +1,273 @@
+"""Statistics computed in SQLite views.
+
+The panel's statistics tab and, step by step, the statistics sensors read
+from these views instead of loading the whole archive into Python.
+
+Base views flatten the trip and charge JSON (``data``) into columns and join
+the values that live in their own tables (``trip_climate``,
+``charge_power_curves``). Period views aggregate per month and per year.
+
+Dates are the local calendar dates as stored: ``start_time`` is an ISO
+timestamp in Home Assistant's local time zone, so ``substr(start_time, 1, 7)``
+is the local month.
+
+Trip energy follows ``FordTriplogHistory._trip_net_energy_kwh``: the stored
+signed energy wins; only legacy recuperation rows with a stored 0 are
+reconstructed from SOC and the trip's battery capacity. Rows without a stored
+capacity fall back to ``default_capacity_kwh`` of the vehicle (table
+``statistics_settings``), which the integration writes at startup.
+
+All functions are synchronous and take an open sqlite3 connection.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+
+VIEW_NAMES = (
+    "v_trip_years",
+    "v_trip_months",
+    "v_trips",
+    "v_charges",
+)
+
+_TEXT = "CASE json_type(data, '$.{key}') WHEN 'object' THEN json_extract(data, '$.{key}.display') ELSE json_extract(data, '$.{key}') END"
+
+
+def _address(key: str) -> str:
+    return _TEXT.format(key=key)
+
+
+def ensure_views(db: sqlite3.Connection) -> None:
+    """(Re)create the statistics views and their supporting objects."""
+
+    db.execute(
+        """
+        CREATE TABLE IF NOT EXISTS statistics_settings (
+            vehicle_id INTEGER PRIMARY KEY,
+            default_capacity_kwh REAL
+        )
+        """
+    )
+    # Day and period queries filter on the trip start; without this index
+    # every query parses the JSON of all trips.
+    db.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_trips_start_time
+        ON trips (vehicle_id, json_extract(data, '$.start_time'))
+        """
+    )
+    db.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_charges_start_time
+        ON charges (vehicle_id, json_extract(data, '$.start_time'))
+        """
+    )
+
+    for name in VIEW_NAMES:
+        db.execute(f"DROP VIEW IF EXISTS {name}")
+
+    db.execute(
+        f"""
+        CREATE VIEW v_trips AS
+        SELECT
+            base.*,
+            CASE
+                WHEN base.distance_km <= 0 THEN 0.0
+                WHEN abs(base.stored_energy_kwh) > 1e-9 THEN base.stored_energy_kwh
+                WHEN base.start_soc IS NULL OR base.end_soc IS NULL
+                    THEN base.stored_energy_kwh
+                WHEN base.end_soc <= base.start_soc THEN base.stored_energy_kwh
+                ELSE (base.start_soc - base.end_soc) * base.capacity_kwh / 100.0
+            END AS energy_kwh
+        FROM (
+            SELECT
+                t.vehicle_id,
+                t.trip_id,
+                json_extract(t.data, '$.start_time') AS start_time,
+                json_extract(t.data, '$.end_time') AS end_time,
+                substr(json_extract(t.data, '$.start_time'), 1, 10) AS day,
+                substr(json_extract(t.data, '$.start_time'), 1, 7) AS month,
+                substr(json_extract(t.data, '$.start_time'), 1, 4) AS year,
+                COALESCE(json_extract(t.data, '$.include_in_statistics'), 1)
+                    AS include_in_statistics,
+                COALESCE(CAST(json_extract(t.data, '$.distance_km') AS REAL), 0.0)
+                    AS distance_km,
+                COALESCE(CAST(json_extract(t.data, '$.duration_seconds') AS INTEGER), 0)
+                    AS duration_seconds,
+                CAST(json_extract(t.data, '$.start_soc') AS REAL) AS start_soc,
+                CAST(json_extract(t.data, '$.end_soc') AS REAL) AS end_soc,
+                COALESCE(CAST(json_extract(t.data, '$.energy_used_kwh') AS REAL), 0.0)
+                    AS stored_energy_kwh,
+                COALESCE(
+                    NULLIF(CAST(json_extract(t.data, '$.battery_capacity_kwh') AS REAL), 0),
+                    s.default_capacity_kwh
+                ) AS capacity_kwh,
+                CAST(json_extract(t.data, '$.consumption_kwh_100km') AS REAL)
+                    AS consumption_kwh_100km,
+                CAST(json_extract(t.data, '$.average_speed_kmh') AS REAL)
+                    AS average_speed_kmh,
+                CAST(json_extract(t.data, '$.soc_recovered') AS REAL) AS soc_recovered,
+                CAST(json_extract(t.data, '$.regenerated_energy_kwh') AS REAL)
+                    AS regenerated_energy_kwh,
+                json_extract(t.data, '$.start_latitude') AS start_latitude,
+                json_extract(t.data, '$.start_longitude') AS start_longitude,
+                json_extract(t.data, '$.end_latitude') AS end_latitude,
+                json_extract(t.data, '$.end_longitude') AS end_longitude,
+                {_address('start_address').replace('data', 't.data')} AS start_address,
+                {_address('end_address').replace('data', 't.data')} AS end_address,
+                c.start_outside_temp_c,
+                c.end_outside_temp_c,
+                c.avg_outside_temp_c,
+                c.preconditioned,
+                c.preconditioning_minutes,
+                c.preconditioning_on_grid,
+                c.start_elevation_m,
+                c.end_elevation_m,
+                c.elevation_change_m
+            FROM trips t
+            LEFT JOIN trip_climate c
+                ON c.vehicle_id = t.vehicle_id AND c.trip_id = t.trip_id
+            LEFT JOIN statistics_settings s ON s.vehicle_id = t.vehicle_id
+        ) AS base
+        """
+    )
+
+    # Only trips counted in the statistics; energy only from driven trips,
+    # like the Python statistics (``energy_trip_count``).
+    period_columns = """
+            COUNT(*) AS trip_count,
+            ROUND(SUM(distance_km), 1) AS distance_km,
+            SUM(duration_seconds) AS duration_seconds,
+            ROUND(SUM(CASE WHEN distance_km > 0 THEN energy_kwh ELSE 0 END), 2)
+                AS energy_kwh,
+            SUM(CASE WHEN distance_km > 0 THEN 1 ELSE 0 END) AS driven_trip_count,
+            ROUND(
+                CASE WHEN SUM(distance_km) > 0
+                THEN SUM(CASE WHEN distance_km > 0 THEN energy_kwh ELSE 0 END)
+                     * 100.0 / SUM(distance_km)
+                END, 1
+            ) AS consumption_kwh_100km,
+            ROUND(MAX(distance_km), 1) AS longest_trip_km,
+            COUNT(DISTINCT day) AS driving_days,
+            ROUND(AVG(avg_outside_temp_c), 1) AS avg_outside_temp_c
+    """
+    db.execute(
+        f"""
+        CREATE VIEW v_trip_months AS
+        SELECT vehicle_id, month, {period_columns}
+        FROM v_trips
+        WHERE include_in_statistics AND month IS NOT NULL
+        GROUP BY vehicle_id, month
+        """
+    )
+    db.execute(
+        f"""
+        CREATE VIEW v_trip_years AS
+        SELECT vehicle_id, year, {period_columns}
+        FROM v_trips
+        WHERE include_in_statistics AND year IS NOT NULL
+        GROUP BY vehicle_id, year
+        """
+    )
+
+    db.execute(
+        f"""
+        CREATE VIEW v_charges AS
+        SELECT
+            ch.vehicle_id,
+            ch.charge_id,
+            json_extract(ch.data, '$.start_time') AS start_time,
+            json_extract(ch.data, '$.end_time') AS end_time,
+            substr(json_extract(ch.data, '$.start_time'), 1, 10) AS day,
+            substr(json_extract(ch.data, '$.start_time'), 1, 7) AS month,
+            substr(json_extract(ch.data, '$.start_time'), 1, 4) AS year,
+            COALESCE(json_extract(ch.data, '$.include_in_statistics'), 1)
+                AS include_in_statistics,
+            CAST(json_extract(ch.data, '$.start_soc') AS REAL) AS start_soc,
+            CAST(json_extract(ch.data, '$.end_soc') AS REAL) AS end_soc,
+            CAST(json_extract(ch.data, '$.energy_added_kwh') AS REAL) AS energy_kwh,
+            json_extract(ch.data, '$.energy_source') AS energy_source,
+            CAST(json_extract(ch.data, '$.energy_billed_kwh') AS REAL) AS billed_kwh,
+            CAST(json_extract(ch.data, '$.cost_total') AS REAL) AS cost_total,
+            json_extract(ch.data, '$.charging_type') AS charging_type,
+            json_extract(ch.data, '$.site_name') AS site_name,
+            json_extract(ch.data, '$.provider') AS provider,
+            {_address('address').replace('data', 'ch.data')} AS address,
+            p.power_peak_kw,
+            p.power_average_kw,
+            p.power_energy_kwh
+        FROM charges ch
+        LEFT JOIN charge_power_curves p
+            ON p.vehicle_id = ch.vehicle_id AND p.charge_id = ch.charge_id
+        """
+    )
+
+
+def set_default_capacity(
+    db: sqlite3.Connection, vehicle_id: int, capacity_kwh: float | None,
+) -> None:
+    """Store the configured battery capacity used for legacy trip rows."""
+
+    db.execute(
+        """
+        INSERT INTO statistics_settings (vehicle_id, default_capacity_kwh)
+        VALUES (?, ?)
+        ON CONFLICT(vehicle_id) DO UPDATE SET
+            default_capacity_kwh = excluded.default_capacity_kwh
+        """,
+        (int(vehicle_id), capacity_kwh),
+    )
+
+
+def trip_totals(
+    db: sqlite3.Connection, vehicle_id: int, prefix: str | None = None,
+) -> dict[str, float | int | None]:
+    """Totals of counted trips, optionally limited to a date prefix.
+
+    ``prefix`` is ``"2026"`` for a year or ``"2026-12"`` for a month.
+    """
+
+    where = "vehicle_id = ? AND include_in_statistics"
+    params: list = [int(vehicle_id)]
+    if prefix:
+        where += " AND start_time >= ? AND start_time < ?"
+        params += [prefix, _next_prefix(prefix)]
+    row = db.execute(
+        f"""
+        SELECT
+            COUNT(*),
+            COALESCE(SUM(distance_km), 0),
+            COALESCE(SUM(duration_seconds), 0),
+            COALESCE(SUM(CASE WHEN distance_km > 0 THEN energy_kwh ELSE 0 END), 0),
+            SUM(CASE WHEN distance_km > 0 THEN 1 ELSE 0 END),
+            MAX(distance_km),
+            COUNT(DISTINCT day)
+        FROM v_trips WHERE {where}
+        """,
+        params,
+    ).fetchone()
+    count, distance, duration, energy, driven, longest, days = row
+    return {
+        "trip_count": int(count or 0),
+        "distance_km": round(float(distance), 1),
+        "duration_seconds": int(duration),
+        "energy_kwh": round(float(energy), 2),
+        "driven_trip_count": int(driven or 0),
+        "consumption_kwh_100km": (
+            round(float(energy) * 100.0 / float(distance), 1) if distance else None
+        ),
+        "longest_trip_km": round(float(longest), 1) if longest is not None else None,
+        "driving_days": int(days or 0),
+    }
+
+
+def _next_prefix(prefix: str) -> str:
+    """Smallest string after all timestamps that start with ``prefix``."""
+
+    if len(prefix) == 4:
+        return f"{int(prefix) + 1:04d}"
+    year, month = int(prefix[:4]), int(prefix[5:7])
+    if month == 12:
+        return f"{year + 1:04d}-01"
+    return f"{year:04d}-{month + 1:02d}"
