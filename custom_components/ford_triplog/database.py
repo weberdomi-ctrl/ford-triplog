@@ -2596,6 +2596,26 @@ class FordTriplogDatabase:
 
         return await self.hass.async_add_executor_job(_read)
 
+    async def load_trip_statistics(self, period: str, prefix: str | None) -> dict[str, Any]:
+        """Totals, breakdown, trips and data range of one statistics period."""
+
+        self._log_read(f"view=v_trips statistics period={period} prefix={prefix or 'all'}")
+
+        def _read() -> dict[str, Any]:
+            with sqlite3.connect(self.db_path) as db:
+                first, last = statistics_views.trip_range(db, self.vehicle_id)
+                return {
+                    "totals": statistics_views.trip_totals(db, self.vehicle_id, prefix),
+                    "breakdown": statistics_views.trip_breakdown(
+                        db, self.vehicle_id, period, prefix
+                    ),
+                    "trips": statistics_views.period_trips(db, self.vehicle_id, prefix),
+                    "first_day": first,
+                    "last_day": last,
+                }
+
+        return await self.hass.async_add_executor_job(_read)
+
     async def load_charge_power_summaries(self) -> dict[str, dict[str, Any]]:
         """Return charge_id -> summary columns (no samples) for the vehicle."""
 

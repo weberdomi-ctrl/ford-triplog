@@ -38,6 +38,15 @@ def _address(key: str) -> str:
     return _TEXT.format(key=key)
 
 
+def _city(key: str) -> str:
+    return (
+        f"CASE json_type(t.data, '$.{key}') WHEN 'object' THEN "
+        f"COALESCE(json_extract(t.data, '$.{key}.city'), "
+        f"json_extract(t.data, '$.{key}.town'), "
+        f"json_extract(t.data, '$.{key}.village')) END"
+    )
+
+
 def ensure_views(db: sqlite3.Connection) -> None:
     """(Re)create the statistics views and their supporting objects."""
 
@@ -116,6 +125,8 @@ def ensure_views(db: sqlite3.Connection) -> None:
                 json_extract(t.data, '$.end_longitude') AS end_longitude,
                 {_address('start_address').replace('data', 't.data')} AS start_address,
                 {_address('end_address').replace('data', 't.data')} AS end_address,
+                {_city('start_address')} AS start_city,
+                {_city('end_address')} AS end_city,
                 c.start_outside_temp_c,
                 c.end_outside_temp_c,
                 c.avg_outside_temp_c,
@@ -260,6 +271,90 @@ def trip_totals(
         "longest_trip_km": round(float(longest), 1) if longest is not None else None,
         "driving_days": int(days or 0),
     }
+
+
+# Breakdown below a period: days of a month, months of a year, years overall.
+_BREAKDOWN = {"month": "day", "year": "month", "all": "year"}
+
+
+def trip_breakdown(
+    db: sqlite3.Connection, vehicle_id: int, period: str, prefix: str | None,
+) -> list[dict]:
+    """Per-day, per-month or per-year rows of counted trips in a period."""
+
+    key = _BREAKDOWN[period]
+    where = "vehicle_id = ? AND include_in_statistics"
+    params: list = [int(vehicle_id)]
+    if prefix:
+        where += " AND start_time >= ? AND start_time < ?"
+        params += [prefix, _next_prefix(prefix)]
+    rows = db.execute(
+        f"""
+        SELECT {key},
+            COUNT(*),
+            ROUND(SUM(distance_km), 1),
+            SUM(duration_seconds),
+            ROUND(SUM(CASE WHEN distance_km > 0 THEN energy_kwh ELSE 0 END), 2),
+            ROUND(AVG(avg_outside_temp_c), 1)
+        FROM v_trips WHERE {where} AND {key} IS NOT NULL
+        GROUP BY {key} ORDER BY {key}
+        """,
+        params,
+    ).fetchall()
+    result = []
+    for label, count, distance, duration, energy, temperature in rows:
+        result.append({
+            "key": label,
+            "trip_count": int(count),
+            "distance_km": float(distance or 0),
+            "duration_seconds": int(duration or 0),
+            "energy_kwh": float(energy or 0),
+            "consumption_kwh_100km": (
+                round(float(energy) * 100.0 / float(distance), 1)
+                if distance and energy is not None else None
+            ),
+            "avg_outside_temp_c": temperature,
+        })
+    return result
+
+
+def period_trips(
+    db: sqlite3.Connection, vehicle_id: int, prefix: str | None,
+) -> list[dict]:
+    """Counted trips of a period with the fields the statistics tab lists."""
+
+    where = "vehicle_id = ? AND include_in_statistics"
+    params: list = [int(vehicle_id)]
+    if prefix:
+        where += " AND start_time >= ? AND start_time < ?"
+        params += [prefix, _next_prefix(prefix)]
+    db.row_factory = sqlite3.Row
+    try:
+        return [
+            dict(row) for row in db.execute(
+                f"""
+                SELECT trip_id, start_time, day, distance_km, duration_seconds,
+                    energy_kwh, start_latitude, start_longitude, end_latitude,
+                    end_longitude, start_address, end_address, start_city, end_city,
+                    avg_outside_temp_c
+                FROM v_trips WHERE {where} ORDER BY start_time
+                """,
+                params,
+            )
+        ]
+    finally:
+        db.row_factory = None
+
+
+def trip_range(db: sqlite3.Connection, vehicle_id: int) -> tuple[str | None, str | None]:
+    """First and last local day with a counted trip."""
+
+    row = db.execute(
+        "SELECT MIN(day), MAX(day) FROM v_trips "
+        "WHERE vehicle_id = ? AND include_in_statistics",
+        (int(vehicle_id),),
+    ).fetchone()
+    return row[0], row[1]
 
 
 def _next_prefix(prefix: str) -> str:

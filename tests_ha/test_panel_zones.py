@@ -53,7 +53,7 @@ async def test_trip_endpoints_use_zone_names(hass, car) -> None:
     assert await async_setup_component(
         hass,
         "zone",
-        {"zone": [{"name": "Gilomen", "latitude": UZNACH[0], "longitude": UZNACH[1], "radius": 150}]},
+        {"zone": [{"name": "Work", "latitude": UZNACH[0], "longitude": UZNACH[1], "radius": 150}]},
     )
     entry, _runtime = await setup_vehicle(hass, car)
 
@@ -63,7 +63,7 @@ async def test_trip_endpoints_use_zone_names(hass, car) -> None:
     trips = await _logbook(hass, entry.entry_id)
     assert len(trips) == 1, trips
     assert trips[0]["start_zone"] == "Home"
-    assert trips[0]["end_zone"] == "Gilomen"
+    assert trips[0]["end_zone"] == "Work"
     # The address stays available for the details.
     assert "Uznach" in (trips[0]["end_location"] or "")
 
