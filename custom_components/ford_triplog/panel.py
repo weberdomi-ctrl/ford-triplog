@@ -400,7 +400,17 @@ async def async_logbook_route(hass, connection, msg):
     else:
         connection.send_error(msg["id"], "invalid_format", "Select a trip or journey")
         return
-    route = await async_build_route_feature_collection(runtime["route_storage"], trip_ids)
+    database = getattr(
+        getattr(runtime.get("coordinator"), "storage", None), "database", None
+    )
+    anchors = (
+        await database.load_elevation_anchors(list(trip_ids))
+        if database is not None and hasattr(database, "load_elevation_anchors")
+        else None
+    )
+    route = await async_build_route_feature_collection(
+        runtime["route_storage"], trip_ids, elevation_anchors=anchors
+    )
     connection.send_result(msg["id"], route)
 
 

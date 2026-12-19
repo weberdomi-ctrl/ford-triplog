@@ -3041,6 +3041,50 @@ class FordTriplogDatabase:
             )
             return None
 
+    async def load_elevation_anchors(
+        self,
+        trip_ids: list[str],
+    ) -> list[tuple[float, float, float]]:
+        """Terrain elevation at trip start and end, as (lat, lon, elevation_m).
+
+        Used to shift the GPS elevation profile to height above sea level.
+        """
+
+        normalized = [str(trip_id).strip() for trip_id in trip_ids if str(trip_id).strip()]
+        if not normalized:
+            return []
+
+        def _read() -> list[tuple[float, float, float]]:
+            placeholders = ", ".join("?" for _ in normalized)
+            with sqlite3.connect(self.db_path) as db:
+                if db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                    "AND name = 'trip_climate'"
+                ).fetchone() is None:
+                    return []
+                rows = db.execute(
+                    "SELECT json_extract(t.data, '$.start_latitude'), "
+                    "json_extract(t.data, '$.start_longitude'), c.start_elevation_m, "
+                    "json_extract(t.data, '$.end_latitude'), "
+                    "json_extract(t.data, '$.end_longitude'), c.end_elevation_m "
+                    "FROM trips t JOIN trip_climate c "
+                    "ON c.vehicle_id = t.vehicle_id AND c.trip_id = t.trip_id "
+                    f"WHERE t.vehicle_id = ? AND t.trip_id IN ({placeholders})",
+                    [self.vehicle_id, *normalized],
+                ).fetchall()
+            anchors = []
+            for row in rows:
+                for lat, lon, elevation in (row[0:3], row[3:6]):
+                    if None not in (lat, lon, elevation):
+                        anchors.append((float(lat), float(lon), float(elevation)))
+            return anchors
+
+        try:
+            return await self.hass.async_add_executor_job(_read)
+        except Exception:
+            _LOGGER.exception("Unable to read elevation anchors from SQLite")
+            return []
+
     async def load_all_trips(self) -> list[dict[str, Any]]:
         """Load all archived trips from SQLite."""
 

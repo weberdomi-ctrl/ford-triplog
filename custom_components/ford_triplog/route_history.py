@@ -133,8 +133,13 @@ async def async_build_route_feature_collection(
     *,
     journey_id: str | None = None,
     journey_date: str | None = None,
+    elevation_anchors: list[tuple[float, float, float]] | None = None,
 ) -> dict[str, Any]:
-    """Build a FeatureCollection for the supplied ordered Trip IDs."""
+    """Build a FeatureCollection for the supplied ordered Trip IDs.
+
+    ``elevation_anchors`` (latitude, longitude, elevation_m) from the terrain
+    model correct the GPS altitude of the elevation profile to sea level.
+    """
 
     normalized_trip_ids = [
         str(trip_id).strip()
@@ -201,7 +206,7 @@ async def async_build_route_feature_collection(
         route_by_trip_id[trip_id].get("points") or []
         for trip_id in normalized_trip_ids
         if trip_id in route_by_trip_id
-    ])
+    ], elevation_anchors)
 
     return {
         "type": "FeatureCollection",
