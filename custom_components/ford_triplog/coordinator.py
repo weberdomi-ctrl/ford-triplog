@@ -49,6 +49,7 @@ from typing import Any
 from homeassistant.core import Event, HomeAssistant, State
 from homeassistant.components import persistent_notification
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
@@ -57,6 +58,7 @@ from .geo import FordTriplogGeo
 from .history import FordTriplogHistory
 from .storage import FordTriplogStorage
 from .trip import Trip
+from .trip_climate import TripClimateTracker, detect_remote_start_entities
 from .charge import Charge
 from .utils import optional_float
 from .fordpass_gps_timestamp import (
@@ -82,6 +84,8 @@ from .const import (
     CONF_SOC,
     CONF_CHARGING,
     CONF_PLUG_STATUS,
+    CONF_OUTSIDE_TEMPERATURE,
+    CONF_OUTSIDE_TEMPERATURE_OPEN_METEO,
     CONF_JOURNEY_HOME_ZONE,
     CONF_CHARGE_LOG,
     CONF_CHARGE_POWER,
@@ -263,6 +267,9 @@ class FordTriplogCoordinator(
         # COMPLETED/READY -> IN_PROGRESS cycles such as preconditioning.
         self.plug_entity: str | None = config.get(CONF_PLUG_STATUS)
         self.last_plug_connected: bool | None = None
+
+        # 2.9: outside temperature and preconditioning per trip.
+        self.climate_tracker: TripClimateTracker | None = None
 
         # FordPass 'Last Charge' sensor (Version 1.5 preparation).
         self.last_charge_entity: str | None = config.get(CONF_LAST_CHARGE)
@@ -627,6 +634,26 @@ class FordTriplogCoordinator(
             self.hass, entities, self._state_changed
         )
 
+        status_entity, countdown_entity = detect_remote_start_entities(
+            self.hass, self.plug_entity or self.config.get("charging")
+        )
+        self.climate_tracker = TripClimateTracker(
+            self.hass,
+            temperature_entity=self.config.get(CONF_OUTSIDE_TEMPERATURE),
+            use_open_meteo=bool(self.config.get(CONF_OUTSIDE_TEMPERATURE_OPEN_METEO)),
+            session=async_get_clientsession(self.hass),
+            plug_entity=self.plug_entity,
+            remote_start_status_entity=status_entity,
+            remote_start_countdown_entity=countdown_entity,
+        )
+        self.climate_tracker.async_start()
+        _LOGGER.info(
+            "Trip climate context: temperature=%s open_meteo=%s remote_start=%s countdown=%s",
+            self.config.get(CONF_OUTSIDE_TEMPERATURE),
+            bool(self.config.get(CONF_OUTSIDE_TEMPERATURE_OPEN_METEO)),
+            status_entity, countdown_entity,
+        )
+
         self.vehicle_state = self._read_vehicle_state()
         self.last_plug_connected = self._normalize_plug_connected(
             self.vehicle_state.get("plug_status")
@@ -695,6 +722,8 @@ class FordTriplogCoordinator(
             self.remove_listener()
             self.remove_listener = None
         self._shutdown_charge_power()
+        if self.climate_tracker is not None:
+            self.climate_tracker.async_stop()
         self._unsubscribe_external_meter()
         self._unsubscribe_dynamic_price()
 

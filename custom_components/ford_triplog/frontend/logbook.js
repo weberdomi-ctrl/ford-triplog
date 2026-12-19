@@ -355,6 +355,25 @@ class FordTriplogLogbook extends HTMLElement {
     return new Intl.NumberFormat(this.lang, { maximumFractionDigits: digits }).format(value);
   }
 
+  temperatureRange(row) {
+    const start = row.start_outside_temp_c;
+    const end = row.end_outside_temp_c;
+    if (start != null && end != null) {
+      return `${this.number(Number(start), 1)} → ${this.number(Number(end), 1)} °C`;
+    }
+    return this.measure(start ?? end, "°C");
+  }
+
+  preconditioningText(row) {
+    if (row.preconditioned == null) return null;
+    if (!row.preconditioned) return this.t("No", "Nein");
+    const parts = [this.t("Yes", "Ja")];
+    if (row.preconditioning_minutes != null) parts.push(this.measure(row.preconditioning_minutes, "min", 0));
+    if (row.preconditioning_on_grid === true) parts.push(this.t("on grid", "am Netz"));
+    else if (row.preconditioning_on_grid === false) parts.push(this.t("from battery", "aus Akku"));
+    return parts.join(" · ");
+  }
+
   measure(value, unit, digits = 1) {
     return value == null || value === "" ? null : `${this.number(Number(value), digits)} ${unit}`;
   }
@@ -791,6 +810,8 @@ class FordTriplogLogbook extends HTMLElement {
       [this.t("Battery", "Batterie"), soc],
       [this.t("SOC used", "SOC-Verbrauch"), this.measure(row.soc_used, "%")],
       [this.t("SOC recovered", "SOC-Rekuperation"), row.soc_recovered > 0 ? this.measure(row.soc_recovered, "%") : null],
+      [this.t("Outside temp.", "Aussentemp."), this.temperatureRange(row)],
+      [this.t("Preconditioning", "Vorklimatisierung"), this.preconditioningText(row)],
     ]) {
       if (value != null && value !== "") fields.append(element("dt", label), element("dd", value));
     }

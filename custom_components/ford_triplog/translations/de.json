@@ -763,7 +763,9 @@
           "tracker": "Fahrzeug-Tracker",
           "soc": "Ladestand (SOC)",
           "charging": "Ladestatus",
-          "last_charge": "Letzter Ladevorgang / Last Charge"
+          "last_charge": "Letzter Ladevorgang / Last Charge",
+          "outside_temperature": "Aussentemperatur (optional)",
+          "outside_temperature_open_meteo": "Aussentemperatur von Open-Meteo am Fahrzeugstandort"
         },
         "data_description": {
           "ignition": "Sensor für den Zündungs- bzw. Fahrzustand.",
@@ -771,7 +773,9 @@
           "tracker": "Device Tracker mit Breiten- und Längengrad des Fahrzeugs.",
           "soc": "Optionaler Sensor für den aktuellen Ladestand in Prozent.",
           "charging": "Optionaler Sensor für den aktuellen Ladestatus.",
-          "last_charge": "Optionaler Sensor mit den Daten des zuletzt abgeschlossenen Ladevorgangs."
+          "last_charge": "Optionaler Sensor mit den Daten des zuletzt abgeschlossenen Ladevorgangs.",
+          "outside_temperature": "Temperatursensor oder Wetter-Entität. Ford Triplog speichert die Aussentemperatur bei Fahrtbeginn und Fahrtende, um den Verbrauch vergleichen zu können.",
+          "outside_temperature_open_meteo": "Wenn aktiviert, fragt Ford Triplog bei Fahrtbeginn und Fahrtende Open-Meteo (gratis, ohne API-Schlüssel) mit der auf etwa 1 km gerundeten GPS-Position des Fahrzeugs ab. Die Temperatur-Entität oben dient als Rückfall."
         }
       },
       "export": {
