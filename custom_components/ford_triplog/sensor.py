@@ -76,6 +76,7 @@ SIGNAL_LAST_ROUTE_UPDATED = "ford_triplog_last_route_updated"
 from .journey_storage import FordTriplogJourneyStorage
 from .route_storage import FordTriplogRouteStorage
 from .route_history import async_build_route_feature_collection
+from .coordinator_charge_power import downsample_charge_power
 from .route_quality import geometry_coordinates, has_quality
 from .route_matching import choose_display_geometry
 from .journey import build_pause_id
@@ -6721,6 +6722,9 @@ class FordTriplogLastEndTimeSensor(FordTriplogSensorBase):
 class FordTriplogLastChargeSensor(FordTriplogSensorBase):
     """Compact summary of the last completed charging session."""
 
+    # The reduced charging curve is for dashboards only; the full curve is
+    # kept in the Triplog database, so the recorder does not store it.
+    _unrecorded_attributes = frozenset({"power_curve"})
     _attr_translation_key = "last_charge"
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_unique_id = "ford_triplog_last_charge"
@@ -6729,6 +6733,52 @@ class FordTriplogLastChargeSensor(FordTriplogSensorBase):
     def __init__(self, coordinator, history, translations) -> None:
         super().__init__(coordinator, history, translations)
         self._attributes: dict[str, Any] = {}
+        self._power_curve_charge_id: str | None = None
+        self._power_curve: list[list[Any]] | None = None
+        self._power_summary: dict[str, Any] = {}
+
+    async def async_update(self) -> None:
+        await super().async_update()
+        await self._async_update_power_curve()
+
+    async def _async_update_power_curve(self) -> None:
+        """Attach a reduced charging curve (max. 100 points) if recorded."""
+
+        charge_id = self._attributes.get("charge_id")
+        if not charge_id:
+            self._power_curve_charge_id = None
+            self._power_curve = None
+            self._power_summary = {}
+            return
+        # The coordinator proxy follows the selected vehicle.
+        database = getattr(
+            getattr(self.coordinator, "storage", None), "database", None
+        )
+        cache_key = f"{getattr(database, 'vehicle_id', None)}:{charge_id}"
+        if cache_key != self._power_curve_charge_id:
+            curve = (
+                await database.load_charge_power_curve(charge_id)
+                if database is not None
+                else None
+            )
+            self._power_curve_charge_id = cache_key
+            self._power_curve = (
+                downsample_charge_power((curve or {}).get("samples") or [])
+                or None
+            )
+            self._power_summary = {
+                key: (curve or {}).get(key)
+                for key in (
+                    "power_peak_kw",
+                    "power_average_kw",
+                    "power_energy_kwh",
+                    "power_sample_count",
+                )
+                if (curve or {}).get(key) is not None
+            }
+        self._attributes.update(self._power_summary)
+        if self._power_curve:
+            self._attributes["power_curve"] = self._power_curve
 
     @staticmethod
     def _parse_timestamp(value: Any) -> datetime | None:
@@ -7001,6 +7051,7 @@ class FordTriplogLastChargeSensor(FordTriplogSensorBase):
             ),
             "trip_id": last_charge.get("trip_id"),
             "journey_id": last_charge.get("journey_id"),
+            "charge_id": last_charge.get("charge_id"),
         }
 
         self._attributes = {
