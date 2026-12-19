@@ -29,6 +29,7 @@ PLATFORMS: list[Platform] = [
 from .const import (
     CONF_BATTERY_CAPACITY,
     CONF_CHARGE_LOG,
+    CONF_CHARGE_POWER,
     CONF_PLUG_STATUS,
     CONF_VEHICLE_ID,
     CONF_VEHICLE_NAME,
@@ -69,6 +70,7 @@ from .vehicle_identity import (
     FordTriplogVehicleIdentity,
     async_detect_vehicle_identity,
     async_detect_vehicle_charge_log_entity,
+    async_detect_vehicle_charge_power_entity,
     async_detect_vehicle_plug_entity,
 )
 from .vehicle_context import (
@@ -417,6 +419,20 @@ async def async_setup_entry(
         )
     else:
         config.pop(CONF_CHARGE_LOG, None)
+
+    # FordPass reports the live charging power (kW); it is recorded as a
+    # charging curve per charge.
+    charge_power_entity = async_detect_vehicle_charge_power_entity(
+        hass, config, identity
+    )
+    if charge_power_entity:
+        config[CONF_CHARGE_POWER] = charge_power_entity
+        _LOGGER.info(
+            "Ford Triplog charging-power capability detected: %s",
+            charge_power_entity,
+        )
+    else:
+        config.pop(CONF_CHARGE_POWER, None)
 
     # 2.7-dev04: SQLite setup migrates global periods once. Each runtime
     # receives only the periods assigned to its vehicle.

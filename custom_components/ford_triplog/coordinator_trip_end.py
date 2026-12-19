@@ -97,6 +97,12 @@ class TripEndMixin:
                 "address": address,
                 "end_time": end_time,
                 "gps_updated_at": state.get("gps_updated_at"),
+                "climate": (
+                    await self.climate_tracker.async_end_snapshot(
+                        state.get("latitude"), state.get("longitude")
+                    )
+                    if self.climate_tracker is not None else {}
+                ),
             }
 
             # Smart Trip pauses the captured trip object. The timeout only
