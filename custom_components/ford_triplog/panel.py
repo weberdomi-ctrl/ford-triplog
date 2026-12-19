@@ -3,6 +3,7 @@
 from asyncio import Lock
 from datetime import date
 from math import isfinite
+import hashlib
 from pathlib import Path
 
 import voluptuous as vol
@@ -477,6 +478,19 @@ async def async_edit_charge(hass, connection, msg):
     connection.send_result(msg["id"])
 
 
+def _script_version(script: Path) -> str:
+    """Cache key for the panel script: build plus a content hash.
+
+    Test and beta builds often keep the same BUILD while logbook.js changes;
+    the hash makes the browser load the new script without Ctrl+F5.
+    """
+    try:
+        digest = hashlib.sha256(script.read_bytes()).hexdigest()[:10]
+    except OSError:
+        return str(BUILD)
+    return f"{BUILD}-{digest}"
+
+
 @websocket_api.require_admin
 @websocket_api.websocket_command({
     vol.Required("type"): "ford_triplog/logbook/charge_power",
@@ -527,13 +541,16 @@ async def async_register_logbook(hass: HomeAssistant) -> None:
             websocket_api.async_register_command(hass, async_charge_power)
             domain_data[_API_REGISTERED] = True
         if not domain_data.get("_logbook_panel_registered"):
+            script_version = await hass.async_add_executor_job(
+                _script_version, Path(__file__).parent / "frontend" / "logbook.js"
+            )
             await panel_custom.async_register_panel(
                 hass,
                 webcomponent_name="ford-triplog-logbook",
                 frontend_url_path=_PANEL_PATH,
                 sidebar_title="Triplog",
                 sidebar_icon="mdi:book-open-page-variant",
-                module_url=f"{_SCRIPT_PATH}?v={BUILD}",
+                module_url=f"{_SCRIPT_PATH}?v={script_version}",
                 require_admin=True,
                 trust_external=True,
             )
