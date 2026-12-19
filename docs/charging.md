@@ -67,6 +67,56 @@ Depending on the available information, the session may include:
 
 ---
 
+## Charging power curve
+
+Vehicles with the FordPass charging power sensor (`elvehchargingpower`) get a charging curve per charge. While a charge is open, every change of the charging power (kW) is stored together with the battery level in the Triplog database. Curves are kept like the charge itself; charges recorded before this feature have no curve.
+
+After the charge, Ford Triplog stores:
+
+- `power_peak_kw`: highest charging power
+- `power_average_kw`: average power while charging (above 0.1 kW)
+- `power_energy_kwh`: energy estimated from power × time, a cross-check for the charger and FordPass values
+- `power_sample_count`: number of recorded points
+
+The Triplog panel shows the curve for each charge ("Charging curve"). The last charge sensor carries the values above and a reduced curve (`power_curve`, at most 100 points `[unix time, kW, SOC %]`). The reduced curve is not written to the Home Assistant recorder, because the full curve already lives in the Triplog database.
+
+Example with [ApexCharts Card](https://github.com/RomRider/apexcharts-card) (replace the entity ID with your last charge sensor):
+
+```yaml
+type: custom:apexcharts-card
+header:
+  show: true
+  title: Last charge
+graph_span: 1d
+span:
+  end: minute
+yaxis:
+  - id: power
+    min: 0
+  - id: soc
+    opposite: true
+    min: 0
+    max: 100
+series:
+  - entity: sensor.ford_triplog_last_charge
+    name: Power
+    unit: kW
+    yaxis_id: power
+    type: area
+    curve: stepline
+    data_generator: |
+      return (entity.attributes.power_curve || []).map(p => [p[0] * 1000, p[1]]);
+  - entity: sensor.ford_triplog_last_charge
+    name: Battery
+    unit: "%"
+    yaxis_id: soc
+    curve: smooth
+    data_generator: |
+      return (entity.attributes.power_curve || []).filter(p => p[2] != null).map(p => [p[0] * 1000, p[2]]);
+```
+
+`graph_span` must cover the time of the last charge; use a longer span (for example `7d`) if you do not charge every day.
+
 # Charging Location Recognition
 
 Charging locations are resolved using the following priority.

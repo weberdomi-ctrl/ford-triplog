@@ -49,6 +49,7 @@ from typing import Any
 from homeassistant.core import Event, HomeAssistant, State
 from homeassistant.components import persistent_notification
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
@@ -57,6 +58,7 @@ from .geo import FordTriplogGeo
 from .history import FordTriplogHistory
 from .storage import FordTriplogStorage
 from .trip import Trip
+from .trip_climate import TripClimateTracker, detect_remote_start_entities
 from .charge import Charge
 from .utils import optional_float
 from .fordpass_gps_timestamp import (
@@ -82,7 +84,11 @@ from .const import (
     CONF_SOC,
     CONF_CHARGING,
     CONF_PLUG_STATUS,
+    CONF_OUTSIDE_TEMPERATURE,
+    CONF_OUTSIDE_TEMPERATURE_OPEN_METEO,
     CONF_JOURNEY_HOME_ZONE,
+    CONF_CHARGE_LOG,
+    CONF_CHARGE_POWER,
     CONF_LAST_CHARGE,
     DEFAULT_CHARGE_MATCH_TIMEOUT,
     DEFAULT_LAST_CHARGE_STABLE_TIME,
@@ -98,6 +104,8 @@ from .const import (
 
 from .coordinator_charging_sites import ChargingSiteMixin
 from .coordinator_last_charge import LastChargeMixin
+from .coordinator_charge_log import ChargeLogMixin
+from .coordinator_charge_power import ChargePowerMixin
 from .coordinator_charge_meters import ChargeMeterMixin
 from .coordinator_charge_session import ChargeSessionMixin
 
@@ -143,6 +151,8 @@ DEFAULT_HOME_TARIFF_CURRENCY = "CHF"
 
 
 class FordTriplogCoordinator(
+    ChargeLogMixin,
+    ChargePowerMixin,
     ChargingSiteMixin,
     LastChargeMixin,
     ChargeMeterMixin,
@@ -258,10 +268,20 @@ class FordTriplogCoordinator(
         self.plug_entity: str | None = config.get(CONF_PLUG_STATUS)
         self.last_plug_connected: bool | None = None
 
+        # 2.9: outside temperature and preconditioning per trip.
+        self.climate_tracker: TripClimateTracker | None = None
+
         # FordPass 'Last Charge' sensor (Version 1.5 preparation).
         self.last_charge_entity: str | None = config.get(CONF_LAST_CHARGE)
         self.last_charge_snapshot: dict[str, Any] | None = None
         self.last_charge_signature: str | None = None
+
+        # FordPass charge log (auto-detected): last sessions with stable IDs.
+        self.charge_log_entity: str | None = config.get(CONF_CHARGE_LOG)
+        self.charge_log_signature: str | None = None
+
+        # FordPass charging power (auto-detected): recorded as a curve.
+        self._init_charge_power(config.get(CONF_CHARGE_POWER))
 
         # Last Charge stabilization infrastructure.
         # Phase 3 waits for the complete Last Charge dataset to stabilize
@@ -297,6 +317,10 @@ class FordTriplogCoordinator(
         # still archiving the previous trip. Do not drop that new start.
         self._smart_trip_finalizing = False
         self._trip_start_deferred = False
+        # Ignition ON while plugged in (heating at a charger) is no trip; the
+        # trip starts when the cable is removed or the vehicle moves.
+        self._trip_start_waiting_for_unplug = False
+        self._trip_start_waiting_odometer: float | None = None
         self._charge_start_soc_task: asyncio.Task | None = None
 
         # Coalesce rapid coordinator publishes. FordPass/Home Assistant can
@@ -606,11 +630,32 @@ class FordTriplogCoordinator(
                 self.config.get("charging"),
                 self.plug_entity,
                 self.last_charge_entity,
+                self.charge_log_entity,
             ) if e
         ]
 
         self.remove_listener = async_track_state_change_event(
             self.hass, entities, self._state_changed
+        )
+
+        status_entity, countdown_entity = detect_remote_start_entities(
+            self.hass, self.plug_entity or self.config.get("charging")
+        )
+        self.climate_tracker = TripClimateTracker(
+            self.hass,
+            temperature_entity=self.config.get(CONF_OUTSIDE_TEMPERATURE),
+            use_open_meteo=bool(self.config.get(CONF_OUTSIDE_TEMPERATURE_OPEN_METEO)),
+            session=async_get_clientsession(self.hass),
+            plug_entity=self.plug_entity,
+            remote_start_status_entity=status_entity,
+            remote_start_countdown_entity=countdown_entity,
+        )
+        self.climate_tracker.async_start()
+        _LOGGER.info(
+            "Trip climate context: temperature=%s open_meteo=%s remote_start=%s countdown=%s",
+            self.config.get(CONF_OUTSIDE_TEMPERATURE),
+            bool(self.config.get(CONF_OUTSIDE_TEMPERATURE_OPEN_METEO)),
+            status_entity, countdown_entity,
         )
 
         self.vehicle_state = self._read_vehicle_state()
@@ -633,6 +678,17 @@ class FordTriplogCoordinator(
         # recover a very recent FordPass Last Charge that is not represented
         # in SQLite (for example after a stale current_charge blocked start).
         await self._async_reconcile_last_charge_archive()
+
+        # Link, correct or recover charges from the FordPass charge log. If the
+        # FordPass entity is not available yet, its first state change runs
+        # this again.
+        if self.charge_log_entity:
+            charge_log = self.hass.states.get(self.charge_log_entity)
+            self.charge_log_signature = self._charge_log_signature(charge_log)
+            await self._async_reconcile_charge_log_unlocked()
+
+        # Restore the charging curve of an open charge and record power.
+        await self._async_setup_charge_power()
 
         # Resume a pending completed charging session from recovery. The
         # timeout is measured from the recorded charge end time, so a Home
@@ -669,6 +725,9 @@ class FordTriplogCoordinator(
         if self.remove_listener is not None:
             self.remove_listener()
             self.remove_listener = None
+        self._shutdown_charge_power()
+        if self.climate_tracker is not None:
+            self.climate_tracker.async_stop()
         self._unsubscribe_external_meter()
         self._unsubscribe_dynamic_price()
 
@@ -956,6 +1015,14 @@ class FordTriplogCoordinator(
                 event.data.get("new_state")
             )
 
+        if (
+            self.charge_log_entity
+            and event_entity_id == self.charge_log_entity
+        ):
+            self._handle_charge_log_state_change(
+                event.data.get("new_state")
+            )
+
         if ignition is not None:
             self.last_ignition = ignition
         else:
@@ -984,6 +1051,11 @@ class FordTriplogCoordinator(
         if trip_started:
             await self.start_trip()
         elif trip_stopped:
+            if self._trip_start_waiting_for_unplug:
+                _LOGGER.info(
+                    "Ignition OFF while plugged in; no trip was started"
+                )
+                self._clear_trip_start_waiting_for_unplug()
             await self.finish_trip()
 
         # Charge handling. Without an auto-detected plug sensor (for example
@@ -1033,7 +1105,55 @@ class FordTriplogCoordinator(
                     "Charging stopped with unknown plug status; keeping charge open"
                 )
 
+        # A trip deferred because the vehicle was plugged in starts once the
+        # cable is removed (or, as a safeguard against a stuck plug sensor,
+        # the odometer moves) while the ignition is still ON.
+        if (
+            self._trip_start_waiting_for_unplug
+            and self.last_ignition
+            and self.current_trip is None
+        ):
+            reason = self._trip_start_unplug_reason(self.vehicle_state)
+            if reason:
+                _LOGGER.info(
+                    "Starting trip deferred while plugged in: %s", reason
+                )
+                self._clear_trip_start_waiting_for_unplug()
+                # The vehicle moves: a stuck plug sensor must not hold it back.
+                await self.start_trip(ignore_plug=True)
+
         self._schedule_coordinator_update(self.vehicle_state)
+
+    def _vehicle_plugged_in(self) -> bool:
+        """True while the cable is connected or energy is transferred.
+
+        Reads the current states, not the last transitions: right after a
+        restart no plug or charging event has been seen yet.
+        """
+        state = self._read_vehicle_state()
+        if self.plug_entity:
+            plugged = self._normalize_plug_connected(state.get(CONF_PLUG_STATUS))
+            if plugged is None:
+                plugged = self.last_plug_connected
+            if plugged is True:
+                return True
+        charging = str(state.get("charging") or "").strip().upper()
+        return charging == "IN_PROGRESS" or (
+            charging in ("", "UNKNOWN", "UNAVAILABLE") and self.last_charging is True
+        )
+
+    def _clear_trip_start_waiting_for_unplug(self) -> None:
+        self._trip_start_waiting_for_unplug = False
+        self._trip_start_waiting_odometer = None
+
+    def _trip_start_unplug_reason(self, state: dict) -> str | None:
+        if not self._vehicle_plugged_in():
+            return "unplugged" if self.plug_entity else "charging stopped"
+        odometer = optional_float((state or {}).get("odometer"))
+        start = self._trip_start_waiting_odometer
+        if odometer is not None and start is not None and odometer > start:
+            return f"odometer moved {start} -> {odometer}"
+        return None
 
     async def _wait_for_stable_vehicle_state(
         self,

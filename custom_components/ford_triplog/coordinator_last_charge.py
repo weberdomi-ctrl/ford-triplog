@@ -1210,6 +1210,11 @@ class LastChargeMixin:
                 if self.last_charge_snapshot is not None
                 else None
             )
+            charge_log_id = self._charge_log_snapshot_id(
+                self.last_charge_snapshot
+            )
+            if charge_log_id:
+                self.current_charge.fordpass_charge_id = charge_log_id
             self.current_charge.data_source = "fordpass"
             self.current_charge.fordpass_pending = False
 
@@ -1221,6 +1226,9 @@ class LastChargeMixin:
 
             self._stop_waiting_for_last_charge()
             await self._finalize_charge(state)
+
+        # Link the FordPass session ID if the charge log already lists it.
+        self._schedule_charge_log_reconcile()
 
     async def _async_last_charge_match_timed_out(self) -> None:
         """Finalize with local data when FordPass provides no matching record."""
@@ -1257,3 +1265,7 @@ class LastChargeMixin:
                 self.last_charge_match_timeout,
                 charge_id,
             )
+
+        # FordPass may list the session in its charge log later; that update
+        # corrects this charge. Also check what the log already holds.
+        self._schedule_charge_log_reconcile()

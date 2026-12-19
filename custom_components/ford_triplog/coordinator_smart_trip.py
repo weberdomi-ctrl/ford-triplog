@@ -163,6 +163,7 @@ class SmartTripMixin:
                 self.route_tracker.get_recent_points(
                     end_state=parking_end_state,
                     end_time=self._normalized_datetime(parking_end_state.get("end_time")),
+                    trip_distance_km=self._route_distance_hint(parking_end_state),
                 )
                 if self.route_tracker is not None else []
             )
@@ -181,6 +182,7 @@ class SmartTripMixin:
                 (self._last_parking_position or {}).get("source"),
             )
 
+            self.current_trip.apply_climate(end_state.get("climate"))
             self.current_trip.finish(
                 odometer=end_state.get("odometer"),
                 soc=end_state.get("soc"),
@@ -197,6 +199,7 @@ class SmartTripMixin:
                     end_timestamp=end_state.get("end_time"),
                     trip_distance_km=self.current_trip.distance_km,
                 )
+                await self._apply_trace_start_correction(self.current_trip)
 
             await self._finalize_trip(end_state)
 
