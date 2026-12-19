@@ -408,8 +408,14 @@ VEHICLE_COST_FIELDS = (
 
 def vehicle_costs(
     db: sqlite3.Connection, vehicle_id: int, prefix: str | None,
+    from_month: str | None = None,
 ) -> dict[str, float] | None:
-    """Vehicle costs (TCO) of a period from ``v_vehicle_cost_monthly``."""
+    """Vehicle costs (TCO) of a period from ``v_vehicle_cost_monthly``.
+
+    ``from_month`` (``"2026-07"``) skips months before the first recorded
+    trip, so the cost per km does not divide a whole year of fixed costs
+    by the kilometres of a few months.
+    """
 
     if db.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'view' AND name = 'v_vehicle_cost_monthly'"
@@ -420,6 +426,9 @@ def vehicle_costs(
     if prefix:
         where += " AND month LIKE ?"
         params.append(f"{prefix}%")
+    if from_month:
+        where += " AND month >= ?"
+        params.append(from_month)
     sums = ", ".join(f"ROUND(COALESCE(SUM({name}), 0), 2)" for name in VEHICLE_COST_FIELDS)
     row = db.execute(
         f"SELECT COUNT(*), {sums} FROM v_vehicle_cost_monthly WHERE {where}", params

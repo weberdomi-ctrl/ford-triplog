@@ -2613,7 +2613,9 @@ class FordTriplogDatabase:
                     ),
                     "trips": statistics_views.period_trips(db, self.vehicle_id, prefix),
                     "charge_costs": statistics_views.charge_costs(db, self.vehicle_id, prefix),
-                    "vehicle_costs": statistics_views.vehicle_costs(db, self.vehicle_id, prefix),
+                    "vehicle_costs": statistics_views.vehicle_costs(
+                        db, self.vehicle_id, prefix, first[:7] if first else None
+                    ),
                     "first_day": first,
                     "last_day": last,
                 }

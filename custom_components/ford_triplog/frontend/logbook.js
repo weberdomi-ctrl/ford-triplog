@@ -612,6 +612,14 @@ class FordTriplogLogbook extends HTMLElement {
       return card;
     }
     card.append(list);
+    const from = data.first_day;
+    if (data.vehicle_costs && from && (!data.key || from.slice(0, data.key.length) === data.key)
+        && from.slice(0, 7) !== (data.key ?? "").slice(0, 7)) {
+      const start = new Intl.DateTimeFormat(this.lang, { month: "long", year: "numeric" })
+        .format(new Date(Number(from.slice(0, 4)), Number(from.slice(5, 7)) - 1, 1));
+      card.append(element("p", this.t(`Vehicle costs from ${start}, when the first trip was recorded.`,
+        `Fahrzeugkosten ab ${start}, dem Beginn der Aufzeichnung.`), "detail"));
+    }
     if (hasCost) {
       const distance = data.totals?.distance_km;
       const summary = element("dl", null, "total");

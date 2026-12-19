@@ -143,6 +143,16 @@ async def test_costs_and_running_month_comparison(hass, car) -> None:
     assert places["external"]["cost"] == 9.0
     assert places["external"]["price_per_kwh"] == pytest.approx(0.45)
     assert data["vehicle_costs"]["other_costs"] == 15.0
+    # Costs before the first recorded trip (18 Nov) are left out.
+    with sqlite3.connect(db_path) as db:
+        db.execute(
+            "INSERT INTO vehicle_expenses (vehicle_id, expense_group, category, amount, "
+            "currency, expense_date, created_at, updated_at) VALUES "
+            "(?, 'other', 'parking', 99.0, 'CHF', '2026-10-05', 'x', 'x')",
+            (storage.database.vehicle_id,),
+        )
+    year = await _statistics(hass, entry_id=entry.entry_id, period="year", key="2026")
+    assert year.result["vehicle_costs"]["other_costs"] == 15.0
     assert data["currency"]
 
     # A finished month is compared in full.
