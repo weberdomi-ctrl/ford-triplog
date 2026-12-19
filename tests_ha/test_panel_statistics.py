@@ -182,6 +182,10 @@ async def test_vehicle_overview(hass, car) -> None:
             (vid,),
         )
         db.execute(
+            "UPDATE vehicle_financing SET excess_km_rate = 0.1 WHERE vehicle_id = ?",
+            (vid,),
+        )
+        db.execute(
             "INSERT INTO vehicle_warranties (vehicle_id, warranty_type, duration_years, "
             "mileage_limit_km, created_at, updated_at) VALUES "
             "(?, 'hv_battery', 8, 160000, 'x', 'x'), (?, 'vehicle', 2, NULL, 'x', 'x')",
@@ -199,6 +203,10 @@ async def test_vehicle_overview(hass, car) -> None:
     # 795 days since 15 Oct 2024 at 15,000 km a year.
     assert financing["allowed_km_today"] == round(15000 * 795 / 365.25)
     assert financing["driven_km"] == 41200
+    # 41,200 km in 795 of 1,460 days -> about 75,660 km at the end.
+    assert financing["projected_km"] == round(41200 * 1460 / 795)
+    assert financing["projected_excess_km"] == financing["projected_km"] - 60000
+    assert financing["projected_excess_cost"] == round(financing["projected_excess_km"] * 0.1, 2)
     warranties = {w["type"]: w for w in info["warranties"]}
     assert [w["type"] for w in info["warranties"]] == ["vehicle", "hv_battery"]
     assert warranties["vehicle"]["end_date"] == "2026-10-15"

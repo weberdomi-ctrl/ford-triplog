@@ -607,6 +607,17 @@ class FordTriplogLogbook extends HTMLElement {
       add(`${kind}${financing.provider ? ` (${financing.provider})` : ""}`,
         financing.end_date ? this.t(`until ${this.shortDate(financing.end_date)}`, `bis ${this.shortDate(financing.end_date)}`) : null,
         [this.remaining(financing.days_left), km].filter(Boolean).join(" · "), over);
+      if (financing.projected_km != null) {
+        const excess = financing.projected_excess_km;
+        const sign = excess > 0 ? "+" : excess < 0 ? "−" : "±";
+        add(this.t("Projection at contract end", "Hochrechnung Vertragsende"),
+          `~${this.number(financing.projected_km, 0)} km`,
+          [`${sign}${this.number(Math.abs(excess), 0)} km`,
+            financing.projected_excess_cost != null
+              ? this.t(`about ${this.money(financing.projected_excess_cost, financing.currency)} for extra km`,
+                `ca. ${this.money(financing.projected_excess_cost, financing.currency)} Mehrkilometer`) : null,
+          ].filter(Boolean).join(" · "), excess > 0);
+      }
     }
     const warrantyNames = {
       vehicle: this.t("Vehicle warranty", "Garantie Fahrzeug"),

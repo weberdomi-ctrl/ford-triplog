@@ -584,6 +584,17 @@ def _vehicle_overview(info: dict | None) -> dict | None:
             # contract mileage only for new vehicles (start near registration).
             if odometer is not None and first and abs((start - first).days) <= 90:
                 financing["driven_km"] = odometer
+                # Linear projection to the contract end at the pace so far.
+                total = (end - start).days if end else 0
+                if elapsed >= 30 and total > elapsed:
+                    projected = round(odometer * total / elapsed)
+                    financing["projected_km"] = projected
+                    financing["projected_excess_km"] = projected - financing["allowed_km"]
+                    rate = financing.get("excess_km_rate")
+                    if rate and projected > financing["allowed_km"]:
+                        financing["projected_excess_cost"] = round(
+                            (projected - financing["allowed_km"]) * rate, 2
+                        )
 
     warranties = []
     labels = {"vehicle": 0, "ev_components": 1, "hv_battery": 2}
