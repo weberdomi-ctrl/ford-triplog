@@ -185,6 +185,16 @@ const STYLE = `
   .map-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-bottom: .6rem; }
   .map-header label { display: flex; align-items: center; gap: .4rem; font-size: .9rem; color: var(--tl-muted); }
   .map-buttons { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .6rem; }
+  .elevation { margin-bottom: .5rem; }
+  .elevation svg { display: block; width: 100%; height: auto; touch-action: none; cursor: crosshair; }
+  .elevation .area { fill: color-mix(in srgb, var(--tl-accent) 18%, transparent); }
+  .elevation .line { fill: none; stroke: var(--tl-accent); stroke-width: 1.8; stroke-linejoin: round; }
+  .elevation .grid { stroke: var(--tl-line); stroke-width: 1; }
+  .elevation .cursor { stroke: var(--tl-text, currentColor); stroke-width: 1; stroke-dasharray: 3 2; }
+  .elevation text { font-size: 11px; fill: var(--tl-muted); font-variant-numeric: tabular-nums; }
+  .elevation .facts { display: flex; flex-wrap: wrap; gap: .2rem .9rem; font-size: .85rem; color: var(--tl-muted); margin-bottom: .25rem; }
+  .elevation .facts b { color: var(--tl-text, inherit); font-weight: 600; }
+  .elevation-marker { width: 12px; height: 12px; border-radius: 50%; background: var(--tl-accent); border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
   .route-map { height: clamp(18rem, 60vh, 38rem); border-radius: 10px; overflow: hidden; background: var(--tl-soft); }
   .map-empty { height: 14rem; border-radius: 10px; background: var(--tl-soft); color: var(--tl-muted);
     display: flex; align-items: center; justify-content: center; text-align: center; padding: 1rem; }
@@ -952,6 +962,9 @@ class FordTriplogLogbook extends HTMLElement {
       if (this.routeRequest !== request) return;
       if (!styleReady) throw new Error(this.t("Map stylesheet could not be loaded.", "Kartenstil konnte nicht geladen werden."));
 
+      const profile = route.properties?.elevation_profile;
+      const elevation = profile ? this.elevationProfile(profile) : null;
+      if (elevation) this.mapCard.append(elevation.node);
       const container = element("div", null, "route-map");
       container.setAttribute("aria-label", title);
       this.mapCard.append(container);
@@ -977,6 +990,19 @@ class FordTriplogLogbook extends HTMLElement {
       };
       this.routeMap = map;
       map.addControl(new library.NavigationControl({ showCompass: false }), "top-left");
+      if (elevation) {
+        // Profile and map follow each other: hovering the profile marks the
+        // position on the route, hovering the route marks the profile.
+        const marker = new library.Marker({ element: element("div", null, "elevation-marker") });
+        elevation.onPoint = (point) => {
+          if (point) marker.setLngLat([point[2], point[3]]).addTo(map);
+          else marker.remove();
+        };
+        map.on("mousemove", "triplog-route-recorded", (event) => {
+          elevation.showNearest(event.lngLat.lng, event.lngLat.lat);
+        });
+        map.on("mouseleave", "triplog-route-recorded", () => elevation.clear());
+      }
       map.on("style.load", () => {
         if (this.routeRequest !== request) return;
         if (this.mapMode === "swiss-imagery") {
@@ -1019,6 +1045,100 @@ class FordTriplogLogbook extends HTMLElement {
         status.textContent = error.message ?? String(error);
       }
     }
+  }
+
+  // Elevation profile above the route map; x = distance along the route.
+  elevationProfile(profile) {
+    const points = (profile.points ?? []).filter((p) => Array.isArray(p) && p.length >= 4);
+    if (points.length < 2) return null;
+    const ns = "http://www.w3.org/2000/svg";
+    const make = (tag, attrs) => {
+      const node = document.createElementNS(ns, tag);
+      for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+      return node;
+    };
+    const W = 600, H = 120, L = 40, R = 8, T = 8, B = 18;
+    const total = Math.max(points[points.length - 1][0], 0.001);
+    const low = Math.min(...points.map((p) => p[1]));
+    const high = Math.max(...points.map((p) => p[1]));
+    const step = high - low > 400 ? 200 : high - low > 150 ? 100 : high - low > 60 ? 50 : 20;
+    const bottom = Math.floor(low / step) * step;
+    const top = Math.max(bottom + step, Math.ceil(high / step) * step);
+    const x = (km) => L + km / total * (W - L - R);
+    const y = (m) => T + (1 - (m - bottom) / (top - bottom)) * (H - T - B);
+
+    const svg = make("svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
+      "aria-label": this.t("Elevation profile", "Höhenprofil") });
+    for (let m = bottom; m <= top; m += step) {
+      svg.append(make("line", { x1: L, x2: W - R, y1: y(m), y2: y(m), class: "grid" }));
+      const label = make("text", { x: L - 4, y: y(m) + 4, "text-anchor": "end" });
+      label.textContent = `${this.number(m, 0)} m`;
+      svg.append(label);
+    }
+    const line = points.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join("");
+    svg.append(make("path", { d: `${line}L${x(total)},${y(bottom)}L${x(0)},${y(bottom)}Z`, class: "area" }));
+    svg.append(make("path", { d: line, class: "line" }));
+    for (const [km, anchor] of [[0, "start"], [total, "end"]]) {
+      const label = make("text", { x: x(km), y: H - 3, "text-anchor": anchor });
+      label.textContent = `${this.number(km, 1)} km`;
+      svg.append(label);
+    }
+    const cursor = make("line", { y1: T, y2: H - B, class: "cursor", visibility: "hidden" });
+    const readout = make("text", { y: T + 10, visibility: "hidden" });
+    svg.append(cursor, readout);
+
+    const facts = element("div", null, "facts");
+    const fact = (label, value) => {
+      const span = element("span", `${label} `);
+      span.append(element("b", value));
+      facts.append(span);
+    };
+    fact("↑", `${this.number(profile.ascent_m, 0)} m`);
+    fact("↓", `${this.number(profile.descent_m, 0)} m`);
+    fact(this.t("max.", "max."), `${this.number(profile.max_m, 0)} m`);
+    fact(this.t("min.", "min."), `${this.number(profile.min_m, 0)} m`);
+
+    const node = element("div", null, "elevation");
+    node.append(facts, svg);
+    const api = { node, onPoint: null };
+    const mark = (index) => {
+      const point = points[index];
+      const px = x(point[0]);
+      cursor.setAttribute("x1", px);
+      cursor.setAttribute("x2", px);
+      cursor.setAttribute("visibility", "visible");
+      readout.textContent = `${this.number(point[0], 1)} km · ${this.number(point[1], 0)} m`;
+      const right = px > W * 0.7;
+      readout.setAttribute("x", right ? px - 6 : px + 6);
+      readout.setAttribute("text-anchor", right ? "end" : "start");
+      readout.setAttribute("visibility", "visible");
+      api.onPoint?.(point);
+    };
+    api.clear = () => {
+      cursor.setAttribute("visibility", "hidden");
+      readout.setAttribute("visibility", "hidden");
+      api.onPoint?.(null);
+    };
+    api.showNearest = (lng, lat) => {
+      let best = 0;
+      let bestDistance = Infinity;
+      points.forEach((p, i) => {
+        const d = (p[2] - lng) ** 2 + (p[3] - lat) ** 2;
+        if (d < bestDistance) { bestDistance = d; best = i; }
+      });
+      mark(best);
+    };
+    const fromEvent = (event) => {
+      const box = svg.getBoundingClientRect();
+      const km = ((event.clientX - box.left) / box.width * W - L) / (W - L - R) * total;
+      let best = 0;
+      points.forEach((p, i) => { if (Math.abs(p[0] - km) < Math.abs(points[best][0] - km)) best = i; });
+      mark(best);
+    };
+    svg.addEventListener("pointermove", fromEvent);
+    svg.addEventListener("pointerdown", fromEvent);
+    svg.addEventListener("pointerleave", () => api.clear());
+    return api;
   }
 
   duration(seconds) {
