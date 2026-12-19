@@ -216,13 +216,19 @@ const STYLE = `
   .kpi small.up { color: var(--warning-color, #f57c00); }
   .kpi small.down { color: var(--success-color, #43a047); }
   .statistics { display: grid; gap: 1rem; }
+  .stats-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr); gap: 1rem; align-items: start; }
+  @media (max-width: 900px) { .stats-row { grid-template-columns: minmax(0, 1fr); } }
+  .costs dl { margin-top: 0; }
+  .costs dd b { font-weight: 500; }
+  .costs .detail { display: block; color: var(--tl-muted); font-size: .8rem; }
+  .costs dl.total { border-top: 1px solid var(--tl-line); padding-top: .5rem; margin-top: .6rem; font-weight: 600; }
   .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; }
   .stats-card h2 { margin-bottom: .5rem; }
   .bars svg { display: block; width: 100%; height: auto; }
   .bars rect.bar { fill: var(--tl-accent); cursor: pointer; }
   .bars rect.bar:hover, .bars rect.bar:focus-visible { fill: color-mix(in srgb, var(--tl-accent) 70%, var(--primary-text-color)); outline: none; }
   .bars .axis { stroke: var(--tl-line); }
-  .bars text { font-size: 15px; fill: var(--tl-muted); font-variant-numeric: tabular-nums; }
+  .bars text { font-size: 13px; fill: var(--tl-muted); font-variant-numeric: tabular-nums; }
   .ranking { list-style: none; margin: 0; padding: 0; }
   .ranking li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .75rem; padding: .45rem 0; border-top: 1px solid var(--tl-line); }
   .ranking li:first-child { border-top: 0; }
@@ -481,8 +487,7 @@ class FordTriplogLogbook extends HTMLElement {
 
     const totals = data.totals;
     const previous = data.previous_totals;
-    const versus = period === "month" ? this.t("vs. previous month", "ggü. Vormonat")
-      : this.t("vs. previous year", "ggü. Vorjahr");
+    const versus = this.versusLabel(period, data.previous_key, data.previous_until);
     if (!totals || !totals.trip_count) {
       this.kpis.hidden = true;
       this.statsView.replaceChildren(element("div", this.t("No trips in this period.", "Keine Fahrten in diesem Zeitraum."), "empty"));
@@ -509,7 +514,9 @@ class FordTriplogLogbook extends HTMLElement {
     const chartCard = element("div", null, "card stats-card bars");
     chartCard.append(element("h2", this.t("Distance", "Distanz")));
     chartCard.append(this.barChart(this.chartRows(data), period));
-    const cards = [chartCard];
+    const top = element("div", null, "stats-row");
+    top.append(chartCard, this.costCard(data));
+    const cards = [top];
     if (period !== "month") cards.push(this.periodTable(data.breakdown, period));
     const grid = element("div", null, "stats-grid");
     grid.append(
@@ -531,6 +538,90 @@ class FordTriplogLogbook extends HTMLElement {
       })),
     );
     this.statsView.replaceChildren(...cards, grid);
+  }
+
+  // "vs. Nov 1–19" in a running month, "vs. previous month" otherwise.
+  versusLabel(period, previousKey, until) {
+    if (until && period === "month" && previousKey) {
+      const [year, month] = previousKey.split("-").map(Number);
+      const monthName = new Intl.DateTimeFormat(this.lang, { month: "short" }).format(new Date(year, month - 1, 1));
+      const lastDay = Number(until.slice(8, 10)) - 1;
+      return this.lang === "de" ? `ggü. 1.–${lastDay}. ${monthName}` : `vs. ${monthName} 1–${lastDay}`;
+    }
+    if (until && period === "year") {
+      const last = new Date(`${until}T12:00:00`);
+      last.setDate(last.getDate() - 1);
+      const date = new Intl.DateTimeFormat(this.lang, { day: "numeric", month: "numeric" }).format(last);
+      return this.t(`vs. previous year until ${date}`, `ggü. Vorjahr bis ${date}`);
+    }
+    return period === "month" ? this.t("vs. previous month", "ggü. Vormonat")
+      : this.t("vs. previous year", "ggü. Vorjahr");
+  }
+
+  costCard(data) {
+    const card = element("div", null, "card stats-card costs");
+    card.append(element("h2", this.t("Costs", "Kosten")));
+    const currency = data.currency || "CHF";
+    const list = element("dl");
+    let total = 0;
+    let hasCost = false;
+    const add = (label, value, detail) => {
+      if (value == null) return;
+      list.append(element("dt", label));
+      const dd = element("dd");
+      dd.append(element("b", value));
+      if (detail) dd.append(element("span", detail, "detail"));
+      list.append(dd);
+    };
+    const places = {
+      home: this.t("Charging at home", "Laden zuhause"),
+      work: this.t("Charging at work", "Laden Arbeit"),
+      external: this.t("Charging on the road", "Laden unterwegs"),
+    };
+    for (const row of data.charge_costs ?? []) {
+      const sameCurrency = !row.currency || row.currency === currency;
+      if (row.cost != null && sameCurrency) {
+        total += row.cost;
+        hasCost = true;
+      }
+      add(
+        places[row.place] ?? row.place,
+        row.cost != null ? this.money(row.cost, row.currency || currency) : this.measure(row.energy_kwh, "kWh", 0),
+        [row.cost != null ? this.measure(row.billed_kwh ?? row.energy_kwh, "kWh", 0) : null,
+          row.price_per_kwh != null ? `Ø ${this.money(row.price_per_kwh, row.currency || currency)}/kWh` : null,
+          `${this.number(row.charge_count, 0)}×`].filter(Boolean).join(" · "),
+      );
+    }
+    const vehicleLabels = {
+      financing: this.t("Financing / leasing", "Finanzierung / Leasing"),
+      insurance: this.t("Insurance", "Versicherung"),
+      road_tax: this.t("Road tax", "Verkehrssteuer"),
+      maintenance_repairs: this.t("Maintenance and repairs", "Service und Reparaturen"),
+      tolls_vignettes: this.t("Tolls and vignettes", "Maut und Vignette"),
+      other_costs: this.t("Other costs", "Übrige Kosten"),
+    };
+    for (const [key, label] of Object.entries(vehicleLabels)) {
+      const value = data.vehicle_costs?.[key];
+      if (!value) continue;
+      total += value;
+      hasCost = true;
+      add(label, this.money(value, currency));
+    }
+    if (!hasCost && !list.childElementCount) {
+      card.append(element("p", this.t("No costs in this period.", "Keine Kosten in diesem Zeitraum.")));
+      return card;
+    }
+    card.append(list);
+    if (hasCost) {
+      const distance = data.totals?.distance_km;
+      const summary = element("dl", null, "total");
+      summary.append(element("dt", this.t("Total", "Total")), element("dd", this.money(total, currency)));
+      if (distance) {
+        summary.append(element("dt", this.t("Per km", "Pro km")), element("dd", this.money(total / distance, currency)));
+      }
+      card.append(summary);
+    }
+    return card;
   }
 
   // Breakdown rows with gaps filled: every day of a month, every month of a year.
@@ -558,8 +649,8 @@ class FordTriplogLogbook extends HTMLElement {
 
   barChart(rows, period) {
     const ns = "http://www.w3.org/2000/svg";
-    const width = 1100;
-    const height = 200;
+    const width = 760;
+    const height = 240;
     const left = 34;
     const bottom = 22;
     const top = 8;

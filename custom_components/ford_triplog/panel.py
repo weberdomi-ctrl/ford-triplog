@@ -1,7 +1,7 @@
 """Home Assistant sidebar and archive access for Ford Triplog."""
 
 from asyncio import Lock
-from datetime import date
+from datetime import date, timedelta
 from math import isfinite
 import hashlib
 from pathlib import Path
@@ -550,6 +550,29 @@ def _period_prefix(period: str, key: str | None) -> tuple[str | None, str | None
     return f"{year:04d}-{month:02d}", f"{previous[0]:04d}-{previous[1]:02d}"
 
 
+def _running_period_until(
+    period: str, prefix: str | None, previous: str | None,
+) -> str | None:
+    """Exclusive end in the previous period matching today, or None.
+
+    In the running month, December 1–19 is compared with November 1–19
+    (until ``"2026-11-20"``); in the running year, with the year before
+    up to the same date. Finished periods are compared in full.
+    """
+    if not prefix or not previous:
+        return None
+    today = dt_util.now().date()
+    if period == "month" and prefix == today.strftime("%Y-%m"):
+        return f"{previous}-{today.day + 1:02d}"
+    if period == "year" and prefix == str(today.year):
+        try:
+            same_day = today.replace(year=today.year - 1)
+        except ValueError:  # 29 February
+            same_day = today.replace(year=today.year - 1, day=28)
+        return (same_day + timedelta(days=1)).isoformat()
+    return None
+
+
 def _place_label(hass: HomeAssistant, trip: dict, endpoint: str) -> str:
     """Zone name, else town, else the last part of the address."""
     zone = _zone_name(
@@ -660,9 +683,13 @@ async def async_statistics(hass, connection, msg):
     data = await database.load_trip_statistics(period, prefix)
     result.update(_driving_statistics(hass, data))
     result["previous_key"] = previous
+    # A running month or year is compared with the same days before.
+    until = _running_period_until(period, prefix, previous)
+    result["previous_until"] = until
     result["previous_totals"] = (
-        await database.load_trip_totals(previous) if previous else None
+        await database.load_trip_totals(previous, until) if previous else None
     )
+    result["currency"] = str(hass.config.currency or "CHF").upper()
     connection.send_result(msg["id"], result)
 
 

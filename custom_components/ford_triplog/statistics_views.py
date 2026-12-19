@@ -201,6 +201,8 @@ def ensure_views(db: sqlite3.Connection) -> None:
             json_extract(ch.data, '$.energy_source') AS energy_source,
             CAST(json_extract(ch.data, '$.energy_billed_kwh') AS REAL) AS billed_kwh,
             CAST(json_extract(ch.data, '$.cost_total') AS REAL) AS cost_total,
+            upper(json_extract(ch.data, '$.currency')) AS currency,
+            COALESCE(json_extract(ch.data, '$.cost_source'), 'none') AS cost_source,
             json_extract(ch.data, '$.charging_type') AS charging_type,
             json_extract(ch.data, '$.site_name') AS site_name,
             json_extract(ch.data, '$.provider') AS provider,
@@ -233,17 +235,21 @@ def set_default_capacity(
 
 def trip_totals(
     db: sqlite3.Connection, vehicle_id: int, prefix: str | None = None,
+    until: str | None = None,
 ) -> dict[str, float | int | None]:
     """Totals of counted trips, optionally limited to a date prefix.
 
     ``prefix`` is ``"2026"`` for a year or ``"2026-12"`` for a month.
+    ``until`` (exclusive, ``"2026-11-20"``) cuts the period short, so a
+    running month can be compared with the same days of the month before.
     """
 
     where = "vehicle_id = ? AND include_in_statistics"
     params: list = [int(vehicle_id)]
     if prefix:
         where += " AND start_time >= ? AND start_time < ?"
-        params += [prefix, _next_prefix(prefix)]
+        end = _next_prefix(prefix)
+        params += [prefix, min(end, until) if until else end]
     row = db.execute(
         f"""
         SELECT
@@ -344,6 +350,84 @@ def period_trips(
         ]
     finally:
         db.row_factory = None
+
+
+# Where a charge was paid: tariffs of the user's own places, else on the road.
+_CHARGE_PLACE = (
+    "CASE cost_source WHEN 'home_tariff' THEN 'home' "
+    "WHEN 'work_tariff' THEN 'work' ELSE 'external' END"
+)
+
+
+def charge_costs(
+    db: sqlite3.Connection, vehicle_id: int, prefix: str | None,
+) -> list[dict]:
+    """Counted charges of a period per place (home, work, external) and currency."""
+
+    where = "vehicle_id = ? AND include_in_statistics"
+    params: list = [int(vehicle_id)]
+    if prefix:
+        where += " AND start_time >= ? AND start_time < ?"
+        params += [prefix, _next_prefix(prefix)]
+    rows = db.execute(
+        f"""
+        SELECT {_CHARGE_PLACE} AS place, currency,
+            COUNT(*),
+            ROUND(COALESCE(SUM(energy_kwh), 0), 2),
+            ROUND(SUM(billed_kwh), 2),
+            ROUND(SUM(cost_total), 2),
+            ROUND(SUM(CASE WHEN cost_total IS NOT NULL
+                THEN COALESCE(billed_kwh, energy_kwh) END), 2)
+        FROM v_charges WHERE {where}
+        GROUP BY place, currency
+        ORDER BY CASE place WHEN 'home' THEN 0 WHEN 'work' THEN 1 ELSE 2 END
+        """,
+        params,
+    ).fetchall()
+    result = []
+    for place, currency, count, energy, billed, cost, priced_kwh in rows:
+        result.append({
+            "place": place,
+            "currency": currency,
+            "charge_count": int(count),
+            "energy_kwh": float(energy or 0),
+            "billed_kwh": billed,
+            "cost": cost,
+            "price_per_kwh": (
+                round(cost / priced_kwh, 4) if cost is not None and priced_kwh else None
+            ),
+        })
+    return result
+
+
+VEHICLE_COST_FIELDS = (
+    "financing", "insurance", "road_tax", "maintenance_repairs",
+    "tolls_vignettes", "other_costs",
+)
+
+
+def vehicle_costs(
+    db: sqlite3.Connection, vehicle_id: int, prefix: str | None,
+) -> dict[str, float] | None:
+    """Vehicle costs (TCO) of a period from ``v_vehicle_cost_monthly``."""
+
+    if db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'view' AND name = 'v_vehicle_cost_monthly'"
+    ).fetchone() is None:
+        return None
+    where = "vehicle_id = ?"
+    params: list = [int(vehicle_id)]
+    if prefix:
+        where += " AND month LIKE ?"
+        params.append(f"{prefix}%")
+    sums = ", ".join(f"ROUND(COALESCE(SUM({name}), 0), 2)" for name in VEHICLE_COST_FIELDS)
+    row = db.execute(
+        f"SELECT COUNT(*), {sums} FROM v_vehicle_cost_monthly WHERE {where}", params
+    ).fetchone()
+    if not row[0]:
+        return None
+    values = dict(zip(VEHICLE_COST_FIELDS, row[1:]))
+    return values if any(values.values()) else None
 
 
 def trip_range(db: sqlite3.Connection, vehicle_id: int) -> tuple[str | None, str | None]:
