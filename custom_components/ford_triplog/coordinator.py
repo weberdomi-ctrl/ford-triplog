@@ -1801,6 +1801,51 @@ class FordTriplogCoordinator(DataUpdateCoordinator):
         return ford_start, ford_end
 
     @classmethod
+    def _local_charge_end_candidates(
+        cls,
+        end_time: Any,
+        completion_time: Any,
+    ) -> list[datetime]:
+        """Local times a FordPass energy-transfer end may correspond to.
+
+        When the plug stays connected after charging completed, ``end_time``
+        is the plug-out time while ``completion_time`` is when the energy
+        transfer ended. FordPass reports the transfer end, so both are
+        candidates.
+        """
+
+        candidates: list[datetime] = []
+        for value in (completion_time, end_time):
+            parsed = cls._parse_fordpass_datetime(value)
+            if parsed is not None and parsed not in candidates:
+                candidates.append(parsed)
+        return candidates
+
+    @classmethod
+    def _closest_fordpass_end(
+        cls,
+        snapshot: dict[str, Any] | None,
+        local_ends: list[datetime],
+    ) -> tuple[datetime | None, datetime, datetime, float] | None:
+        """Return ``(ford_start, ford_end, local_end, drift_seconds)``.
+
+        Picks the local end candidate closest to the FordPass end.
+        """
+
+        best: tuple[datetime | None, datetime, datetime, float] | None = None
+        for local_end in local_ends:
+            ford_start, ford_end = cls._fordpass_snapshot_times(
+                snapshot,
+                reference_end=local_end,
+            )
+            if ford_end is None:
+                continue
+            drift = abs((local_end - ford_end).total_seconds())
+            if best is None or drift < best[3]:
+                best = (ford_start, ford_end, local_end, drift)
+        return best
+
+    @classmethod
     def _archived_charge_represents_snapshot(
         cls,
         charge: dict[str, Any],
@@ -1809,12 +1854,21 @@ class FordTriplogCoordinator(DataUpdateCoordinator):
         """Return whether an archived charge already represents FordPass data."""
 
         local_start = cls._parse_fordpass_datetime(charge.get("start_time"))
-        local_end = cls._parse_fordpass_datetime(charge.get("end_time"))
-
-        ford_start, ford_end = cls._fordpass_snapshot_times(
+        closest = cls._closest_fordpass_end(
             snapshot,
-            reference_end=local_end,
+            cls._local_charge_end_candidates(
+                charge.get("end_time"),
+                charge.get("completion_time"),
+            ),
         )
+        local_end: datetime | None
+        end_drift: float | None
+        if closest is not None:
+            ford_start, ford_end, local_end, end_drift = closest
+        else:
+            ford_start, ford_end = cls._fordpass_snapshot_times(snapshot)
+            local_end = None
+            end_drift = None
         if ford_end is None:
             return False
 
@@ -1836,10 +1890,10 @@ class FordTriplogCoordinator(DataUpdateCoordinator):
             ):
                 return True
 
-        if local_end is None:
+        if local_end is None or end_drift is None:
             return False
 
-        end_matches = abs((local_end - ford_end).total_seconds()) <= 900
+        end_matches = end_drift <= 900
         if ford_start is None or local_start is None:
             return end_matches
 
@@ -2175,17 +2229,17 @@ class FordTriplogCoordinator(DataUpdateCoordinator):
             local_start = self._parse_fordpass_datetime(
                 item.get("start_time")
             )
-            local_end = self._parse_fordpass_datetime(
-                item.get("end_time")
-            )
-            if local_end is None:
-                continue
-
-            _, ford_end = self._fordpass_snapshot_times(
+            closest = self._closest_fordpass_end(
                 snapshot,
-                reference_end=local_end,
+                self._local_charge_end_candidates(
+                    item.get("end_time"),
+                    item.get("completion_time"),
+                ),
             )
-            if ford_end is None or ford_end < ford_start:
+            if closest is None:
+                continue
+            _, ford_end, _local_end, end_drift = closest
+            if ford_end < ford_start:
                 continue
 
             age_seconds = (dt_util.now() - ford_end).total_seconds()
@@ -2195,7 +2249,6 @@ class FordTriplogCoordinator(DataUpdateCoordinator):
             ):
                 continue
 
-            end_drift = abs((local_end - ford_end).total_seconds())
             if end_drift > LATE_LAST_CHARGE_END_TOLERANCE_SECONDS:
                 continue
 
@@ -2465,10 +2518,22 @@ class FordTriplogCoordinator(DataUpdateCoordinator):
             )
             return False
 
-        ford_start, ford_end = self._fordpass_snapshot_times(
+        # Compare with the transfer end as well as the plug-out end: when the
+        # plug stayed connected after completion, charge.end_time is plug-out.
+        closest = self._closest_fordpass_end(
             snapshot,
-            reference_end=local_end,
+            self._local_charge_end_candidates(
+                charge.end_time,
+                charge.completion_time,
+            ),
         )
+        if closest is not None:
+            ford_start, ford_end, local_end, _drift = closest
+        else:
+            ford_start, ford_end = self._fordpass_snapshot_times(
+                snapshot,
+                reference_end=local_end,
+            )
 
         # If FordPass does not expose usable times, the new signature remains
         # the fallback freshness check.
