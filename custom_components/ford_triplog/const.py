@@ -81,6 +81,7 @@ CONF_PLUG_STATUS: Final = "plug_status"
 CONF_LAST_CHARGE: Final = "last_charge"
 # FordPass charge log (energy transfer log): auto-detected, not a flow field.
 CONF_CHARGE_LOG: Final = "charge_log"
+CONF_CHARGE_POWER: Final = "charge_power"
 # 2.9 preview: optional outside temperature source (sensor or weather entity).
 CONF_OUTSIDE_TEMPERATURE: Final = "outside_temperature"
 # Look up the outside temperature at the vehicle position via Open-Meteo.

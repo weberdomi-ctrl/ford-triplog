@@ -167,6 +167,17 @@ const STYLE = `
   .actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .2rem; }
   details { margin-top: .4rem; }
   summary { cursor: pointer; color: var(--tl-accent); font-size: .9rem; width: fit-content; }
+  .curve { width: 100%; margin-top: .4rem; }
+  .curve svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .curve .axis { stroke: var(--tl-line); stroke-width: 1; }
+  .curve .power { fill: none; stroke: var(--success-color, #43a047); stroke-width: 2; stroke-linejoin: round; }
+  .curve .area { fill: color-mix(in srgb, var(--success-color, #43a047) 15%, transparent); stroke: none; }
+  .curve .soc { fill: none; stroke: var(--tl-accent); stroke-width: 1.5; stroke-dasharray: 4 3; }
+  .curve text { font-size: 11px; fill: var(--tl-muted); font-variant-numeric: tabular-nums; }
+  .curve .legend { display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .8rem; color: var(--tl-muted); margin-top: .25rem; }
+  .curve .legend span::before { content: ""; display: inline-block; width: .9rem; height: 0; margin-right: .3rem;
+    vertical-align: middle; border-top: 2px solid var(--success-color, #43a047); }
+  .curve .legend span.soc-key::before { border-top: 2px dashed var(--tl-accent); }
   dl { display: grid; grid-template-columns: auto 1fr; gap: .3rem .9rem; margin: .5rem 0 0; font-size: .9rem; }
   dt { color: var(--tl-muted); }
   dd { margin: 0; overflow-wrap: anywhere; }
@@ -550,11 +561,15 @@ class FordTriplogLogbook extends HTMLElement {
     body.append(element("span", this.t("Charging", "Laden"), "label"));
     const meta = [
       row.location || row.detected_location,
+      this.socRange(row.start_soc, row.end_soc),
       this.measure(row.energy_kwh, "kWh"),
       this.money(row.cost_total, row.currency),
+      row.power_peak_kw ? `${this.t("max.", "max.")} ${this.measure(row.power_peak_kw, "kW")}` : null,
     ].filter(Boolean).join(" · ");
     if (meta) body.append(element("span", meta, "meta"));
     if (row.note) body.append(element("span", row.note, "note"));
+    body.append(this.chargeDetails(row));
+    if (row.has_power_curve && row.charge_id) body.append(this.chargeCurve(row));
     const actions = element("div", null, "actions");
     for (const receipt of row.receipts ?? []) {
       const button = this.button(receipt.name, () => this.downloadReceipt(receipt));
@@ -568,6 +583,73 @@ class FordTriplogLogbook extends HTMLElement {
     return body;
   }
 
+  socRange(start, end) {
+    if (start == null || end == null) return null;
+    return `${this.number(Number(start), 0)} → ${this.number(Number(end), 0)} %`;
+  }
+
+  // Clock time; with the date when it is not the day of the reference time.
+  clockOn(value, reference) {
+    const day = (v) => new Intl.DateTimeFormat("en-CA", { timeZone: this._hass.config.time_zone }).format(new Date(v));
+    if (!reference || day(value) === day(reference)) return this.clock(value);
+    const date = new Intl.DateTimeFormat(this.lang, {
+      day: "2-digit", month: "2-digit", timeZone: this._hass.config.time_zone,
+    }).format(new Date(value));
+    return `${date} ${this.clock(value)}`;
+  }
+
+  chargeDetails(row) {
+    const details = element("details");
+    details.append(element("summary", this.t("Details", "Details")));
+    const fields = element("dl");
+    const types = { AC_BASIC: "AC", AC: "AC", DC_FAST: "DC", DC: "DC" };
+    const type = row.charging_type ? (types[row.charging_type] ?? row.charging_type) : null;
+    const sources = {
+      fordpass: "FordPass", ford_last_charge: "FordPass", charging_status: this.t("vehicle", "Fahrzeug"),
+      charger: this.t("charger", "Ladegerät"), soc_calculated: this.t("calculated from SOC", "aus SOC berechnet"),
+      external_meter: this.t("energy meter", "Zähler"), receipt: this.t("receipt", "Beleg"),
+      power_curve: this.t("charging curve", "Ladekurve"),
+    };
+    const energy = row.energy_added_kwh == null ? null : [
+      this.measure(row.energy_added_kwh, "kWh"),
+      row.energy_source ? `(${sources[row.energy_source] ?? row.energy_source})` : null,
+    ].filter(Boolean).join(" ");
+    const soc = row.start_soc != null && row.end_soc != null
+      ? `${this.socRange(row.start_soc, row.end_soc)} (+${this.number(Number(row.soc_added), 0)} %)`
+      : this.measure(row.start_soc ?? row.end_soc, "%", 0);
+    const power = [
+      row.power_peak_kw != null ? `${this.t("max.", "max.")} ${this.measure(row.power_peak_kw, "kW")}` : null,
+      row.power_average_kw != null ? `Ø ${this.measure(row.power_average_kw, "kW")}` : null,
+    ].filter(Boolean).join(" · ") || null;
+    for (const [label, value] of [
+      [this.t("Location", "Ort"), row.location || row.site_name || row.detected_location],
+      [this.t("Provider", "Anbieter"), row.provider],
+      [this.t("Address", "Adresse"), row.address],
+      [this.t("Start", "Start"), row.start_time ? this.clockOn(row.start_time) : null],
+      [this.t("Stop", "Ende"), row.end_time ? this.clockOn(row.end_time, row.start_time) : null],
+      [this.t("Unplugged", "Ausgesteckt"), row.plug_out_time ? this.clockOn(row.plug_out_time, row.start_time) : null],
+      [this.t("Charging time", "Ladedauer"), row.duration_seconds == null ? null : [
+        this.duration(row.duration_seconds),
+        row.resume_count > 0
+          ? `(${row.resume_count} ${row.resume_count === 1 ? this.t("interruption", "Unterbruch") : this.t("interruptions", "Unterbrüche")})`
+          : null,
+      ].filter(Boolean).join(" ")],
+      [this.t("Type", "Typ"), type],
+      [this.t("Battery", "Batterie"), soc],
+      [this.t("Energy", "Energie"), energy],
+      [this.t("Billed", "Verrechnet"), row.energy_billed_kwh != null && row.energy_billed_kwh !== row.energy_added_kwh
+        ? this.measure(row.energy_billed_kwh, "kWh") : null],
+      [this.t("Charging losses", "Ladeverluste"), row.charging_loss_percent != null ? this.measure(row.charging_loss_percent, "%") : null],
+      [this.t("Power", "Leistung"), power],
+      [this.t("Price", "Preis"), row.price_per_kwh != null ? `${this.money(row.price_per_kwh, row.currency)}/kWh` : null],
+      [this.t("Cost", "Kosten"), this.money(row.cost_total, row.currency)],
+    ]) {
+      if (value != null && value !== "") fields.append(element("dt", label), element("dd", value));
+    }
+    details.append(fields);
+    return details;
+  }
+
   renderLiveCharge(row) {
     const body = element("div", null, "line");
     body.append(element("span", this.t("Charging now", "Lädt gerade"), "label"));
@@ -578,9 +660,112 @@ class FordTriplogLogbook extends HTMLElement {
       row.location || row.detected_location,
       soc,
       row.energy_kwh ? this.measure(row.energy_kwh, "kWh") : null,
+      row.power_kw != null ? this.measure(row.power_kw, "kW") : null,
     ].filter(Boolean).join(" · ");
     if (meta) body.append(element("span", meta, "meta"));
+    if (row.has_power_curve && row.charge_id) body.append(this.chargeCurve(row));
     return body;
+  }
+
+  // Collapsible charging curve; loaded when opened. Open curves stay open
+  // across the live refresh, which rebuilds the timeline.
+  chargeCurve(row) {
+    const details = element("details");
+    details.append(element("summary", this.t("Charging curve", "Ladekurve")));
+    const holder = element("div", null, "curve");
+    details.append(holder);
+    this.openCurves ??= new Set();
+    const load = async () => {
+      try {
+        const data = await this._hass.callWS({
+          type: "ford_triplog/logbook/charge_power",
+          entry_id: this.vehicle.value,
+          charge_id: row.charge_id,
+        });
+        this.drawCurve(holder, data);
+      } catch {
+        holder.replaceChildren(element("span", this.t("No charging curve available.", "Keine Ladekurve vorhanden."), "meta"));
+      }
+    };
+    details.addEventListener("toggle", () => {
+      if (details.open) {
+        this.openCurves.add(row.charge_id);
+        void load();
+      } else {
+        this.openCurves.delete(row.charge_id);
+      }
+    });
+    if (this.openCurves.has(row.charge_id)) details.open = true;
+    return details;
+  }
+
+  drawCurve(holder, data) {
+    const samples = (data.samples ?? []).filter((s) => Array.isArray(s) && s[0] != null && s[1] != null);
+    if (samples.length < 2) {
+      holder.replaceChildren(element("span", this.t("Not enough data yet.", "Noch zu wenig Daten."), "meta"));
+      return;
+    }
+    const ns = "http://www.w3.org/2000/svg";
+    const make = (tag, attrs) => {
+      const node = document.createElementNS(ns, tag);
+      for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+      return node;
+    };
+    const W = 360, H = 150, L = 34, R = 30, T = 8, B = 20;
+    const t0 = samples[0][0], t1 = samples[samples.length - 1][0];
+    const span = Math.max(1, t1 - t0);
+    const peak = Math.max(...samples.map((s) => s[1]));
+    const step = peak > 50 ? 50 : peak > 20 ? 10 : peak > 8 ? 5 : 2;
+    const top = Math.max(step, Math.ceil(peak / step) * step);
+    const x = (t) => L + (t - t0) / span * (W - L - R);
+    const y = (kw) => T + (1 - kw / top) * (H - T - B);
+    const ySoc = (soc) => T + (1 - soc / 100) * (H - T - B);
+
+    const svg = make("svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
+      "aria-label": this.t("Charging power over time", "Ladeleistung über die Zeit") });
+    for (let kw = 0; kw <= top; kw += step) {
+      svg.append(make("line", { x1: L, x2: W - R, y1: y(kw), y2: y(kw), class: "axis" }));
+      const label = make("text", { x: L - 4, y: y(kw) + 4, "text-anchor": "end" });
+      label.textContent = this.number(kw, 0);
+      svg.append(label);
+    }
+    for (const soc of [0, 50, 100]) {
+      const label = make("text", { x: W - R + 4, y: ySoc(soc) + 4 });
+      label.textContent = `${soc}%`;
+      svg.append(label);
+    }
+    // Step line: each value holds until the next sample.
+    let path = `M${x(samples[0][0]).toFixed(1)},${y(samples[0][1]).toFixed(1)}`;
+    for (let i = 1; i < samples.length; i += 1) {
+      path += `H${x(samples[i][0]).toFixed(1)}V${y(samples[i][1]).toFixed(1)}`;
+    }
+    svg.append(make("path", { d: `${path}V${y(0)}H${x(t0)}Z`, class: "area" }));
+    svg.append(make("path", { d: path, class: "power" }));
+    const socPoints = samples.filter((s) => s[2] != null);
+    if (socPoints.length > 1) {
+      svg.append(make("polyline", {
+        points: socPoints.map((s) => `${x(s[0]).toFixed(1)},${ySoc(s[2]).toFixed(1)}`).join(" "),
+        class: "soc",
+      }));
+    }
+    const fmt = (t) => new Intl.DateTimeFormat(this.lang, {
+      timeStyle: "short", timeZone: this._hass.config.time_zone,
+    }).format(new Date(t * 1000));
+    for (const [t, anchor] of [[t0, "start"], [t1, "end"]]) {
+      const label = make("text", { x: x(t), y: H - 4, "text-anchor": anchor });
+      label.textContent = fmt(t);
+      svg.append(label);
+    }
+    const legend = element("div", null, "legend");
+    legend.append(element("span", `${this.t("Power", "Leistung")} (kW)`));
+    if (socPoints.length > 1) legend.append(element("span", this.t("Battery (%)", "Akku (%)"), "soc-key"));
+    const facts = [
+      data.power_peak_kw != null ? `${this.t("Peak", "Spitze")} ${this.measure(data.power_peak_kw, "kW")}` : null,
+      data.power_average_kw != null ? `${this.t("Average", "Schnitt")} ${this.measure(data.power_average_kw, "kW")}` : null,
+      data.power_energy_kwh != null ? `≈ ${this.measure(data.power_energy_kwh, "kWh")}` : null,
+    ].filter(Boolean).join(" · ");
+    if (facts) legend.append(element("b", facts));
+    holder.replaceChildren(svg, legend);
   }
 
   renderStop(row) {
