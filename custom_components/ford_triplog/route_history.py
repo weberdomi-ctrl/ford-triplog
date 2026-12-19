@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .elevation_profile import build_profile
 from .route_storage import FordTriplogRouteStorage
 from .route_quality import geometry_coordinates, has_quality
 from .route_matching import evaluate_stored_osrm_match, choose_display_geometry
@@ -132,8 +133,13 @@ async def async_build_route_feature_collection(
     *,
     journey_id: str | None = None,
     journey_date: str | None = None,
+    elevation_anchors: list[tuple[float, float, float]] | None = None,
 ) -> dict[str, Any]:
-    """Build a FeatureCollection for the supplied ordered Trip IDs."""
+    """Build a FeatureCollection for the supplied ordered Trip IDs.
+
+    ``elevation_anchors`` (latitude, longitude, elevation_m) from the terrain
+    model correct the GPS altitude of the elevation profile to sea level.
+    """
 
     normalized_trip_ids = [
         str(trip_id).strip()
@@ -194,10 +200,19 @@ async def async_build_route_feature_collection(
         else:
             features.append(feature)
 
+    # Elevation profile from the phone altitude of the raw route points, in
+    # trip order (a journey gives one continuous profile).
+    elevation_profile = build_profile([
+        route_by_trip_id[trip_id].get("points") or []
+        for trip_id in normalized_trip_ids
+        if trip_id in route_by_trip_id
+    ], elevation_anchors)
+
     return {
         "type": "FeatureCollection",
         "features": features,
         "properties": {
+            "elevation_profile": elevation_profile,
             "journey_id": journey_id,
             "date": journey_date,
             "requested_trip_count": len(normalized_trip_ids),

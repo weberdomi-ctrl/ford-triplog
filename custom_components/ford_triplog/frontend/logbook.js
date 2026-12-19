@@ -167,6 +167,17 @@ const STYLE = `
   .actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .2rem; }
   details { margin-top: .4rem; }
   summary { cursor: pointer; color: var(--tl-accent); font-size: .9rem; width: fit-content; }
+  .curve { width: 100%; margin-top: .4rem; }
+  .curve svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .curve .axis { stroke: var(--tl-line); stroke-width: 1; }
+  .curve .power { fill: none; stroke: var(--success-color, #43a047); stroke-width: 2; stroke-linejoin: round; }
+  .curve .area { fill: color-mix(in srgb, var(--success-color, #43a047) 15%, transparent); stroke: none; }
+  .curve .soc { fill: none; stroke: var(--tl-accent); stroke-width: 1.5; stroke-dasharray: 4 3; }
+  .curve text { font-size: 11px; fill: var(--tl-muted); font-variant-numeric: tabular-nums; }
+  .curve .legend { display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .8rem; color: var(--tl-muted); margin-top: .25rem; }
+  .curve .legend span::before { content: ""; display: inline-block; width: .9rem; height: 0; margin-right: .3rem;
+    vertical-align: middle; border-top: 2px solid var(--success-color, #43a047); }
+  .curve .legend span.soc-key::before { border-top: 2px dashed var(--tl-accent); }
   dl { display: grid; grid-template-columns: auto 1fr; gap: .3rem .9rem; margin: .5rem 0 0; font-size: .9rem; }
   dt { color: var(--tl-muted); }
   dd { margin: 0; overflow-wrap: anywhere; }
@@ -174,6 +185,16 @@ const STYLE = `
   .map-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-bottom: .6rem; }
   .map-header label { display: flex; align-items: center; gap: .4rem; font-size: .9rem; color: var(--tl-muted); }
   .map-buttons { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .6rem; }
+  .elevation { margin-bottom: .5rem; }
+  .elevation svg { display: block; width: 100%; height: auto; touch-action: none; cursor: crosshair; }
+  .elevation .area { fill: color-mix(in srgb, var(--tl-accent) 18%, transparent); }
+  .elevation .line { fill: none; stroke: var(--tl-accent); stroke-width: 1.8; stroke-linejoin: round; }
+  .elevation .grid { stroke: var(--tl-line); stroke-width: 1; }
+  .elevation .cursor { stroke: var(--tl-text, currentColor); stroke-width: 1; stroke-dasharray: 3 2; }
+  .elevation text { font-size: 11px; fill: var(--tl-muted); font-variant-numeric: tabular-nums; }
+  .elevation .facts { display: flex; flex-wrap: wrap; gap: .2rem .9rem; font-size: .85rem; color: var(--tl-muted); margin-bottom: .25rem; }
+  .elevation .facts b { color: var(--tl-text, inherit); font-weight: 600; }
+  .elevation-marker { width: 12px; height: 12px; border-radius: 50%; background: var(--tl-accent); border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
   .route-map { height: clamp(18rem, 60vh, 38rem); border-radius: 10px; overflow: hidden; background: var(--tl-soft); }
   .map-empty { height: 14rem; border-radius: 10px; background: var(--tl-soft); color: var(--tl-muted);
     display: flex; align-items: center; justify-content: center; text-align: center; padding: 1rem; }
@@ -342,6 +363,35 @@ class FordTriplogLogbook extends HTMLElement {
 
   number(value, digits = 1) {
     return new Intl.NumberFormat(this.lang, { maximumFractionDigits: digits }).format(value);
+  }
+
+  // "start → end unit (±difference)"; a single value when one side is missing.
+  rangeWithChange(start, end, unit, digits) {
+    if (start != null && end != null) {
+      const change = Number(end) - Number(start);
+      const sign = change > 0 ? "+" : change < 0 ? "−" : "±";
+      return `${this.number(Number(start), digits)} → ${this.number(Number(end), digits)} ${unit}`
+        + ` (${sign}${this.number(Math.abs(change), digits)} ${unit})`;
+    }
+    return this.measure(start ?? end, unit, digits);
+  }
+
+  temperatureRange(row) {
+    return this.rangeWithChange(row.start_outside_temp_c, row.end_outside_temp_c, "°C", 1);
+  }
+
+  elevationRange(row) {
+    return this.rangeWithChange(row.start_elevation_m, row.end_elevation_m, "m", 0);
+  }
+
+  preconditioningText(row) {
+    if (row.preconditioned == null) return null;
+    if (!row.preconditioned) return this.t("No", "Nein");
+    const parts = [this.t("Yes", "Ja")];
+    if (row.preconditioning_minutes != null) parts.push(this.measure(row.preconditioning_minutes, "min", 0));
+    if (row.preconditioning_on_grid === true) parts.push(this.t("on grid", "am Netz"));
+    else if (row.preconditioning_on_grid === false) parts.push(this.t("from battery", "aus Akku"));
+    return parts.join(" · ");
   }
 
   measure(value, unit, digits = 1) {
@@ -531,11 +581,15 @@ class FordTriplogLogbook extends HTMLElement {
     body.append(element("span", this.t("Charging", "Laden"), "label"));
     const meta = [
       row.location || row.detected_location,
+      this.socRange(row.start_soc, row.end_soc),
       this.measure(row.energy_kwh, "kWh"),
       this.money(row.cost_total, row.currency),
+      row.power_peak_kw ? `${this.t("max.", "max.")} ${this.measure(row.power_peak_kw, "kW")}` : null,
     ].filter(Boolean).join(" · ");
     if (meta) body.append(element("span", meta, "meta"));
     if (row.note) body.append(element("span", row.note, "note"));
+    body.append(this.chargeDetails(row));
+    if (row.has_power_curve && row.charge_id) body.append(this.chargeCurve(row));
     const actions = element("div", null, "actions");
     for (const receipt of row.receipts ?? []) {
       const button = this.button(receipt.name, () => this.downloadReceipt(receipt));
@@ -549,6 +603,73 @@ class FordTriplogLogbook extends HTMLElement {
     return body;
   }
 
+  socRange(start, end) {
+    if (start == null || end == null) return null;
+    return `${this.number(Number(start), 0)} → ${this.number(Number(end), 0)} %`;
+  }
+
+  // Clock time; with the date when it is not the day of the reference time.
+  clockOn(value, reference) {
+    const day = (v) => new Intl.DateTimeFormat("en-CA", { timeZone: this._hass.config.time_zone }).format(new Date(v));
+    if (!reference || day(value) === day(reference)) return this.clock(value);
+    const date = new Intl.DateTimeFormat(this.lang, {
+      day: "2-digit", month: "2-digit", timeZone: this._hass.config.time_zone,
+    }).format(new Date(value));
+    return `${date} ${this.clock(value)}`;
+  }
+
+  chargeDetails(row) {
+    const details = element("details");
+    details.append(element("summary", this.t("Details", "Details")));
+    const fields = element("dl");
+    const types = { AC_BASIC: "AC", AC: "AC", DC_FAST: "DC", DC: "DC" };
+    const type = row.charging_type ? (types[row.charging_type] ?? row.charging_type) : null;
+    const sources = {
+      fordpass: "FordPass", ford_last_charge: "FordPass", charging_status: this.t("vehicle", "Fahrzeug"),
+      charger: this.t("charger", "Ladegerät"), soc_calculated: this.t("calculated from SOC", "aus SOC berechnet"),
+      external_meter: this.t("energy meter", "Zähler"), receipt: this.t("receipt", "Beleg"),
+      power_curve: this.t("charging curve", "Ladekurve"),
+    };
+    const energy = row.energy_added_kwh == null ? null : [
+      this.measure(row.energy_added_kwh, "kWh"),
+      row.energy_source ? `(${sources[row.energy_source] ?? row.energy_source})` : null,
+    ].filter(Boolean).join(" ");
+    const soc = row.start_soc != null && row.end_soc != null
+      ? `${this.socRange(row.start_soc, row.end_soc)} (+${this.number(Number(row.soc_added), 0)} %)`
+      : this.measure(row.start_soc ?? row.end_soc, "%", 0);
+    const power = [
+      row.power_peak_kw != null ? `${this.t("max.", "max.")} ${this.measure(row.power_peak_kw, "kW")}` : null,
+      row.power_average_kw != null ? `Ø ${this.measure(row.power_average_kw, "kW")}` : null,
+    ].filter(Boolean).join(" · ") || null;
+    for (const [label, value] of [
+      [this.t("Location", "Ort"), row.location || row.site_name || row.detected_location],
+      [this.t("Provider", "Anbieter"), row.provider],
+      [this.t("Address", "Adresse"), row.address],
+      [this.t("Start", "Start"), row.start_time ? this.clockOn(row.start_time) : null],
+      [this.t("Stop", "Ende"), row.end_time ? this.clockOn(row.end_time, row.start_time) : null],
+      [this.t("Unplugged", "Ausgesteckt"), row.plug_out_time ? this.clockOn(row.plug_out_time, row.start_time) : null],
+      [this.t("Charging time", "Ladedauer"), row.duration_seconds == null ? null : [
+        this.duration(row.duration_seconds),
+        row.resume_count > 0
+          ? `(${row.resume_count} ${row.resume_count === 1 ? this.t("interruption", "Unterbruch") : this.t("interruptions", "Unterbrüche")})`
+          : null,
+      ].filter(Boolean).join(" ")],
+      [this.t("Type", "Typ"), type],
+      [this.t("Battery", "Batterie"), soc],
+      [this.t("Energy", "Energie"), energy],
+      [this.t("Billed", "Verrechnet"), row.energy_billed_kwh != null && row.energy_billed_kwh !== row.energy_added_kwh
+        ? this.measure(row.energy_billed_kwh, "kWh") : null],
+      [this.t("Charging losses", "Ladeverluste"), row.charging_loss_percent != null ? this.measure(row.charging_loss_percent, "%") : null],
+      [this.t("Power", "Leistung"), power],
+      [this.t("Price", "Preis"), row.price_per_kwh != null ? `${this.money(row.price_per_kwh, row.currency)}/kWh` : null],
+      [this.t("Cost", "Kosten"), this.money(row.cost_total, row.currency)],
+    ]) {
+      if (value != null && value !== "") fields.append(element("dt", label), element("dd", value));
+    }
+    details.append(fields);
+    return details;
+  }
+
   renderLiveCharge(row) {
     const body = element("div", null, "line");
     body.append(element("span", this.t("Charging now", "Lädt gerade"), "label"));
@@ -559,9 +680,112 @@ class FordTriplogLogbook extends HTMLElement {
       row.location || row.detected_location,
       soc,
       row.energy_kwh ? this.measure(row.energy_kwh, "kWh") : null,
+      row.power_kw != null ? this.measure(row.power_kw, "kW") : null,
     ].filter(Boolean).join(" · ");
     if (meta) body.append(element("span", meta, "meta"));
+    if (row.has_power_curve && row.charge_id) body.append(this.chargeCurve(row));
     return body;
+  }
+
+  // Collapsible charging curve; loaded when opened. Open curves stay open
+  // across the live refresh, which rebuilds the timeline.
+  chargeCurve(row) {
+    const details = element("details");
+    details.append(element("summary", this.t("Charging curve", "Ladekurve")));
+    const holder = element("div", null, "curve");
+    details.append(holder);
+    this.openCurves ??= new Set();
+    const load = async () => {
+      try {
+        const data = await this._hass.callWS({
+          type: "ford_triplog/logbook/charge_power",
+          entry_id: this.vehicle.value,
+          charge_id: row.charge_id,
+        });
+        this.drawCurve(holder, data);
+      } catch {
+        holder.replaceChildren(element("span", this.t("No charging curve available.", "Keine Ladekurve vorhanden."), "meta"));
+      }
+    };
+    details.addEventListener("toggle", () => {
+      if (details.open) {
+        this.openCurves.add(row.charge_id);
+        void load();
+      } else {
+        this.openCurves.delete(row.charge_id);
+      }
+    });
+    if (this.openCurves.has(row.charge_id)) details.open = true;
+    return details;
+  }
+
+  drawCurve(holder, data) {
+    const samples = (data.samples ?? []).filter((s) => Array.isArray(s) && s[0] != null && s[1] != null);
+    if (samples.length < 2) {
+      holder.replaceChildren(element("span", this.t("Not enough data yet.", "Noch zu wenig Daten."), "meta"));
+      return;
+    }
+    const ns = "http://www.w3.org/2000/svg";
+    const make = (tag, attrs) => {
+      const node = document.createElementNS(ns, tag);
+      for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+      return node;
+    };
+    const W = 360, H = 150, L = 34, R = 30, T = 8, B = 20;
+    const t0 = samples[0][0], t1 = samples[samples.length - 1][0];
+    const span = Math.max(1, t1 - t0);
+    const peak = Math.max(...samples.map((s) => s[1]));
+    const step = peak > 50 ? 50 : peak > 20 ? 10 : peak > 8 ? 5 : 2;
+    const top = Math.max(step, Math.ceil(peak / step) * step);
+    const x = (t) => L + (t - t0) / span * (W - L - R);
+    const y = (kw) => T + (1 - kw / top) * (H - T - B);
+    const ySoc = (soc) => T + (1 - soc / 100) * (H - T - B);
+
+    const svg = make("svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
+      "aria-label": this.t("Charging power over time", "Ladeleistung über die Zeit") });
+    for (let kw = 0; kw <= top; kw += step) {
+      svg.append(make("line", { x1: L, x2: W - R, y1: y(kw), y2: y(kw), class: "axis" }));
+      const label = make("text", { x: L - 4, y: y(kw) + 4, "text-anchor": "end" });
+      label.textContent = this.number(kw, 0);
+      svg.append(label);
+    }
+    for (const soc of [0, 50, 100]) {
+      const label = make("text", { x: W - R + 4, y: ySoc(soc) + 4 });
+      label.textContent = `${soc}%`;
+      svg.append(label);
+    }
+    // Step line: each value holds until the next sample.
+    let path = `M${x(samples[0][0]).toFixed(1)},${y(samples[0][1]).toFixed(1)}`;
+    for (let i = 1; i < samples.length; i += 1) {
+      path += `H${x(samples[i][0]).toFixed(1)}V${y(samples[i][1]).toFixed(1)}`;
+    }
+    svg.append(make("path", { d: `${path}V${y(0)}H${x(t0)}Z`, class: "area" }));
+    svg.append(make("path", { d: path, class: "power" }));
+    const socPoints = samples.filter((s) => s[2] != null);
+    if (socPoints.length > 1) {
+      svg.append(make("polyline", {
+        points: socPoints.map((s) => `${x(s[0]).toFixed(1)},${ySoc(s[2]).toFixed(1)}`).join(" "),
+        class: "soc",
+      }));
+    }
+    const fmt = (t) => new Intl.DateTimeFormat(this.lang, {
+      timeStyle: "short", timeZone: this._hass.config.time_zone,
+    }).format(new Date(t * 1000));
+    for (const [t, anchor] of [[t0, "start"], [t1, "end"]]) {
+      const label = make("text", { x: x(t), y: H - 4, "text-anchor": anchor });
+      label.textContent = fmt(t);
+      svg.append(label);
+    }
+    const legend = element("div", null, "legend");
+    legend.append(element("span", `${this.t("Power", "Leistung")} (kW)`));
+    if (socPoints.length > 1) legend.append(element("span", this.t("Battery (%)", "Akku (%)"), "soc-key"));
+    const facts = [
+      data.power_peak_kw != null ? `${this.t("Peak", "Spitze")} ${this.measure(data.power_peak_kw, "kW")}` : null,
+      data.power_average_kw != null ? `${this.t("Average", "Schnitt")} ${this.measure(data.power_average_kw, "kW")}` : null,
+      data.power_energy_kwh != null ? `≈ ${this.measure(data.power_energy_kwh, "kWh")}` : null,
+    ].filter(Boolean).join(" · ");
+    if (facts) legend.append(element("b", facts));
+    holder.replaceChildren(svg, legend);
   }
 
   renderStop(row) {
@@ -606,6 +830,9 @@ class FordTriplogLogbook extends HTMLElement {
       [this.t("Battery", "Batterie"), soc],
       [this.t("SOC used", "SOC-Verbrauch"), this.measure(row.soc_used, "%")],
       [this.t("SOC recovered", "SOC-Rekuperation"), row.soc_recovered > 0 ? this.measure(row.soc_recovered, "%") : null],
+      [this.t("Outside temp.", "Aussentemp."), this.temperatureRange(row)],
+      [this.t("Elevation", "Höhe"), this.elevationRange(row)],
+      [this.t("Preconditioning", "Vorklimatisierung"), this.preconditioningText(row)],
     ]) {
       if (value != null && value !== "") fields.append(element("dt", label), element("dd", value));
     }
@@ -735,6 +962,9 @@ class FordTriplogLogbook extends HTMLElement {
       if (this.routeRequest !== request) return;
       if (!styleReady) throw new Error(this.t("Map stylesheet could not be loaded.", "Kartenstil konnte nicht geladen werden."));
 
+      const profile = route.properties?.elevation_profile;
+      const elevation = profile ? this.elevationProfile(profile) : null;
+      if (elevation) this.mapCard.append(elevation.node);
       const container = element("div", null, "route-map");
       container.setAttribute("aria-label", title);
       this.mapCard.append(container);
@@ -760,6 +990,19 @@ class FordTriplogLogbook extends HTMLElement {
       };
       this.routeMap = map;
       map.addControl(new library.NavigationControl({ showCompass: false }), "top-left");
+      if (elevation) {
+        // Profile and map follow each other: hovering the profile marks the
+        // position on the route, hovering the route marks the profile.
+        const marker = new library.Marker({ element: element("div", null, "elevation-marker") });
+        elevation.onPoint = (point) => {
+          if (point) marker.setLngLat([point[2], point[3]]).addTo(map);
+          else marker.remove();
+        };
+        map.on("mousemove", "triplog-route-recorded", (event) => {
+          elevation.showNearest(event.lngLat.lng, event.lngLat.lat);
+        });
+        map.on("mouseleave", "triplog-route-recorded", () => elevation.clear());
+      }
       map.on("style.load", () => {
         if (this.routeRequest !== request) return;
         if (this.mapMode === "swiss-imagery") {
@@ -802,6 +1045,100 @@ class FordTriplogLogbook extends HTMLElement {
         status.textContent = error.message ?? String(error);
       }
     }
+  }
+
+  // Elevation profile above the route map; x = distance along the route.
+  elevationProfile(profile) {
+    const points = (profile.points ?? []).filter((p) => Array.isArray(p) && p.length >= 4);
+    if (points.length < 2) return null;
+    const ns = "http://www.w3.org/2000/svg";
+    const make = (tag, attrs) => {
+      const node = document.createElementNS(ns, tag);
+      for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+      return node;
+    };
+    const W = 600, H = 120, L = 40, R = 8, T = 8, B = 18;
+    const total = Math.max(points[points.length - 1][0], 0.001);
+    const low = Math.min(...points.map((p) => p[1]));
+    const high = Math.max(...points.map((p) => p[1]));
+    const step = high - low > 400 ? 200 : high - low > 150 ? 100 : high - low > 60 ? 50 : 20;
+    const bottom = Math.floor(low / step) * step;
+    const top = Math.max(bottom + step, Math.ceil(high / step) * step);
+    const x = (km) => L + km / total * (W - L - R);
+    const y = (m) => T + (1 - (m - bottom) / (top - bottom)) * (H - T - B);
+
+    const svg = make("svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
+      "aria-label": this.t("Elevation profile", "Höhenprofil") });
+    for (let m = bottom; m <= top; m += step) {
+      svg.append(make("line", { x1: L, x2: W - R, y1: y(m), y2: y(m), class: "grid" }));
+      const label = make("text", { x: L - 4, y: y(m) + 4, "text-anchor": "end" });
+      label.textContent = `${this.number(m, 0)} m`;
+      svg.append(label);
+    }
+    const line = points.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join("");
+    svg.append(make("path", { d: `${line}L${x(total)},${y(bottom)}L${x(0)},${y(bottom)}Z`, class: "area" }));
+    svg.append(make("path", { d: line, class: "line" }));
+    for (const [km, anchor] of [[0, "start"], [total, "end"]]) {
+      const label = make("text", { x: x(km), y: H - 3, "text-anchor": anchor });
+      label.textContent = `${this.number(km, 1)} km`;
+      svg.append(label);
+    }
+    const cursor = make("line", { y1: T, y2: H - B, class: "cursor", visibility: "hidden" });
+    const readout = make("text", { y: T + 10, visibility: "hidden" });
+    svg.append(cursor, readout);
+
+    const facts = element("div", null, "facts");
+    const fact = (label, value) => {
+      const span = element("span", `${label} `);
+      span.append(element("b", value));
+      facts.append(span);
+    };
+    fact("↑", `${this.number(profile.ascent_m, 0)} m`);
+    fact("↓", `${this.number(profile.descent_m, 0)} m`);
+    fact(this.t("max.", "max."), `${this.number(profile.max_m, 0)} m`);
+    fact(this.t("min.", "min."), `${this.number(profile.min_m, 0)} m`);
+
+    const node = element("div", null, "elevation");
+    node.append(facts, svg);
+    const api = { node, onPoint: null };
+    const mark = (index) => {
+      const point = points[index];
+      const px = x(point[0]);
+      cursor.setAttribute("x1", px);
+      cursor.setAttribute("x2", px);
+      cursor.setAttribute("visibility", "visible");
+      readout.textContent = `${this.number(point[0], 1)} km · ${this.number(point[1], 0)} m`;
+      const right = px > W * 0.7;
+      readout.setAttribute("x", right ? px - 6 : px + 6);
+      readout.setAttribute("text-anchor", right ? "end" : "start");
+      readout.setAttribute("visibility", "visible");
+      api.onPoint?.(point);
+    };
+    api.clear = () => {
+      cursor.setAttribute("visibility", "hidden");
+      readout.setAttribute("visibility", "hidden");
+      api.onPoint?.(null);
+    };
+    api.showNearest = (lng, lat) => {
+      let best = 0;
+      let bestDistance = Infinity;
+      points.forEach((p, i) => {
+        const d = (p[2] - lng) ** 2 + (p[3] - lat) ** 2;
+        if (d < bestDistance) { bestDistance = d; best = i; }
+      });
+      mark(best);
+    };
+    const fromEvent = (event) => {
+      const box = svg.getBoundingClientRect();
+      const km = ((event.clientX - box.left) / box.width * W - L) / (W - L - R) * total;
+      let best = 0;
+      points.forEach((p, i) => { if (Math.abs(p[0] - km) < Math.abs(points[best][0] - km)) best = i; });
+      mark(best);
+    };
+    svg.addEventListener("pointermove", fromEvent);
+    svg.addEventListener("pointerdown", fromEvent);
+    svg.addEventListener("pointerleave", () => api.clear());
+    return api;
   }
 
   duration(seconds) {
