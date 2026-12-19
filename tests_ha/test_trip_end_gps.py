@@ -23,7 +23,12 @@ class _Tracker:
         self.trace_start_correction = None
 
     def get_last_point(self, **_kwargs):
-        return self.point
+        return self.point[-1] if isinstance(self.point, list) else self.point
+
+    def get_recent_points(self, _limit=8, **_kwargs):
+        if isinstance(self.point, list):
+            return self.point
+        return [self.point] if self.point else []
 
     def reject_current_source(self, **_kwargs):
         raise AssertionError("route source must not be rejected")
@@ -100,3 +105,11 @@ async def test_late_vehicle_fix_after_driving_on_is_rejected() -> None:
     }
     result = await _coordinator(None)._validate_trip_end_gps(_end_state(), fresh)
     assert (result["latitude"], result["longitude"]) == OFFICE
+
+
+async def test_last_point_without_fix_uses_previous_trace_point() -> None:
+    """Live 19.12.: last Pixel point 75 s before OFF had gps_accuracy 0."""
+    no_fix = {**_phone(75), "gps_accuracy": 0.0}
+    coordinator = _coordinator([_phone(140), no_fix])
+    result = await coordinator._validate_trip_end_gps(_end_state(), None)
+    assert (result["latitude"], result["longitude"]) == SHOP
