@@ -49,6 +49,14 @@ Your data always remains under your control.
 
 ------------------------------------------------------------------------
 
+## Version 2.9.0 Beta 3 — Pre-release (Build 29003)
+
+Pre-release for testing. Ford Triplog 2.9.0 Beta 3 adds the **FordPass charge log**, a **charging power curve** with charge details in the panel, **outside temperature, preconditioning and elevation per trip** (optional, via Open-Meteo) and an **elevation profile** above the route map. It no longer starts trips while the vehicle is plugged in, uses the phone trace when FordPass reports a stale position, keeps road-matched parts of a route when only one part fails, and discards idle trips.
+
+Back up your Home Assistant configuration and the Ford Triplog SQLite database before installing a pre-release.
+
+- [2.9.0 Beta 3 release notes](docs/releases/2.9.0/BETA3_RELEASE_NOTES.md)
+
 ## Version 2.8.0 — Stable (Build 28011)
 
 Ford Triplog 2.8.0 adds the **Triplog sidebar panel** with a day timeline, journey map and live charging row, an optional **second phone** for the Route Tracker, **European currencies** and pence price sensors for home tariffs, and management of **custom receipt parser profiles**. The selected vehicle now survives Home Assistant restarts.
@@ -717,7 +725,13 @@ Simply copy the example configuration into Home Assistant and adjust the entity 
 - Custom receipt parser profile management
 - Vehicle selection restored after restarts
 
-## Version 2.9 — Planned
+## Version 2.9 — Beta
+
+- FordPass charge log, charging power curve and charge details in the panel
+- Outside temperature, preconditioning and elevation per trip; elevation profile above the route map
+- More reliable trip ends and routes when FordPass reports a stale position
+
+Still planned for 2.9:
 
 - Filter implausible first phone GPS points before OSRM matching ([#101](https://github.com/weberdomi-ctrl/ford-triplog/issues/101))
 - Add expenses from a photo or PDF directly in the Triplog panel ([#110](https://github.com/weberdomi-ctrl/ford-triplog/issues/110))
