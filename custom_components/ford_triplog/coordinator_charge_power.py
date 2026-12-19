@@ -41,6 +41,9 @@ CHARGE_POWER_MAX_KW = 500.0
 # Below this the car is not charging (used for the average power).
 CHARGE_POWER_IDLE_KW = 0.1
 
+# A curve needs a few samples before its energy is trusted.
+MIN_CURVE_ENERGY_SAMPLES = 3
+
 
 def charge_power_value(state: Any) -> float | None:
     """Return the charging power of a state in kW, or None if unusable."""
@@ -340,6 +343,24 @@ class ChargePowerMixin:
             return
         soc = optional_float(charge.end_soc)
         samples.append([stop, 0.0, round(soc, 1) if soc is not None else None])
+
+    def _charge_power_energy_kwh(self, charge: Charge) -> float | None:
+        """Energy of the closed power curve of this charge, or None.
+
+        Used as an energy source when the Ford charging counter is too low
+        (live 19.12.2026: counter 20.5 kWh, curve 32.1 kWh, SOC 33.9 kWh).
+        """
+        if (
+            not self._charge_power_samples
+            or self._charge_power_charge_id != charge.charge_id
+        ):
+            return None
+        self._close_charge_power_curve(charge)
+        summary = summarize_charge_power(self._charge_power_samples)
+        if (summary.get("power_sample_count") or 0) < MIN_CURVE_ENERGY_SAMPLES:
+            return None
+        energy = optional_float(summary.get("power_energy_kwh"))
+        return round(energy, 2) if energy is not None and energy > 0 else None
 
     async def _async_complete_charge_power_curve(self, charge: Charge) -> None:
         """Save the final curve of an archived charge and reset."""
