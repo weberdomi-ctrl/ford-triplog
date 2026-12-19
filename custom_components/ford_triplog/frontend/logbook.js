@@ -651,7 +651,6 @@ class FordTriplogLogbook extends HTMLElement {
     const ns = "http://www.w3.org/2000/svg";
     const width = 760;
     const height = 240;
-    const left = 34;
     const bottom = 22;
     const top = 8;
     const svg = document.createElementNS(ns, "svg");
@@ -659,6 +658,8 @@ class FordTriplogLogbook extends HTMLElement {
     svg.setAttribute("role", "img");
     svg.setAttribute("aria-label", this.t("Distance per period", "Distanz pro Zeitraum"));
     const max = Math.max(1, ...rows.map((row) => row.distance_km || 0));
+    // Room for the largest axis label, e.g. "3.207" or "12,345".
+    const left = 12 + this.number(max, 0).length * 8;
     const plot = height - top - bottom;
     const slot = (width - left) / Math.max(rows.length, 1);
     const add = (tag, attributes, text) => {
