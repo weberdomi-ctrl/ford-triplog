@@ -1,0 +1,1068 @@
+{
+ "entity_id": "sensor.test_car_etl",
+ "state": "20",
+ "captured": "2026-12-13T15:20:00Z",
+ "source": "FordPass charge log of a Ford Explorer EV, anonymized: VIN and home location replaced (home = Rapperswil station)",
+ "etl": [
+  {
+   "id": "6b1eacc37f2133f91e103c3d",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "AC_BASIC",
+   "energyConsumed": 4,
+   "timeStamp": "2026-12-13T14:33:39Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-12-13T13:45:09Z",
+    "plugOutTime": "2026-12-13T14:32:36Z",
+    "totalPluggedInTime": 2847,
+    "plugInDte": 286,
+    "totalDistanceAdded": 33
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 4375.963064340444,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 74,
+    "lastSOC": 80,
+    "socDifference": 6
+   },
+   "energyTransferDuration": {
+    "begin": "2026-12-13T13:45:09Z",
+    "end": "2026-12-13T14:13:59Z",
+    "totalTime": 1728
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": null,
+    "address": {
+     "address1": "1 Bahnhofplatz",
+     "address2": null,
+     "city": "Rapperswil-Jona",
+     "state": "SG",
+     "country": "CHE",
+     "postalCode": "8640"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.226695,
+    "longitude": 8.818428,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "UNKNOWN"
+   }
+  },
+  {
+   "id": "6b1d8f995d1fcaf60100212c",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "AC_BASIC",
+   "energyConsumed": 42,
+   "timeStamp": "2026-12-12T18:16:57Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-12-12T11:46:09Z",
+    "plugOutTime": "2026-12-12T18:15:53Z",
+    "totalPluggedInTime": 23384,
+    "plugInDte": 75,
+    "totalDistanceAdded": 259
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 10114.515596277573,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 22,
+    "lastSOC": 80,
+    "socDifference": 58
+   },
+   "energyTransferDuration": {
+    "begin": "2026-12-12T11:46:09Z",
+    "end": "2026-12-12T15:58:51Z",
+    "totalTime": 15159
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": null,
+    "address": {
+     "address1": "1 Bahnhofplatz",
+     "address2": null,
+     "city": "Rapperswil-Jona",
+     "state": "SG",
+     "country": "CHE",
+     "postalCode": "8640"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.226702,
+    "longitude": 8.818425,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "UNKNOWN"
+   }
+  },
+  {
+   "id": "6b1a3bdee00d303bb7e4e5ff",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "AC_BASIC",
+   "energyConsumed": 53.5,
+   "timeStamp": "2026-12-10T05:42:57Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-12-09T16:36:43Z",
+    "plugOutTime": "2026-12-10T05:41:51Z",
+    "totalPluggedInTime": 47108,
+    "plugInDte": 54,
+    "totalDistanceAdded": 293
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 10180.029636442916,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 16,
+    "lastSOC": 87,
+    "socDifference": 71
+   },
+   "energyTransferDuration": {
+    "begin": "2026-12-09T16:36:43Z",
+    "end": "2026-12-10T05:41:51Z",
+    "totalTime": 19339
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": null,
+    "address": {
+     "address1": "1 Bahnhofplatz",
+     "address2": null,
+     "city": "Rapperswil-Jona",
+     "state": "SG",
+     "country": "CHE",
+     "postalCode": "8640"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.226706,
+    "longitude": 8.818394,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "UNKNOWN"
+   }
+  },
+  {
+   "id": "6b1698e9e9b109412a573cc0",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "DC_FAST",
+   "energyConsumed": 39.5,
+   "timeStamp": "2026-12-07T11:30:50Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-12-07T10:58:21Z",
+    "plugOutTime": "2026-12-07T11:29:46Z",
+    "totalPluggedInTime": 1885,
+    "plugInDte": 71,
+    "totalDistanceAdded": 234
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 70504.7629220145,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 20,
+    "lastSOC": 71,
+    "socDifference": 51
+   },
+   "energyTransferDuration": {
+    "begin": "2026-12-07T10:58:22Z",
+    "end": "2026-12-07T11:29:46Z",
+    "totalTime": 1873
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": "JOYA - GOFAST Spreitenbach",
+    "address": {
+     "address1": "Wigartestrasse 4",
+     "address2": null,
+     "city": "Spreitenbach",
+     "state": "AG",
+     "country": "CHE",
+     "postalCode": "8957"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.418398,
+    "longitude": 8.373577,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "JOYA - GOFAST"
+   }
+  },
+  {
+   "id": "6b12ad6c2ea5ec10122ae9d2",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "DC_FAST",
+   "energyConsumed": 29.5,
+   "timeStamp": "2026-12-04T12:09:18Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-12-04T11:11:42Z",
+    "plugOutTime": "2026-12-04T12:08:12Z",
+    "totalPluggedInTime": 3390,
+    "plugInDte": 136,
+    "totalDistanceAdded": 176
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 29340.138609980193,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 34,
+    "lastSOC": 73,
+    "socDifference": 39
+   },
+   "energyTransferDuration": {
+    "begin": "2026-12-04T11:11:43Z",
+    "end": "2026-12-04T12:08:12Z",
+    "totalTime": 3353
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": "Migrol Steinhausen",
+    "address": {
+     "address1": "Hinterbergstrasse 40",
+     "address2": null,
+     "city": "Steinhausen",
+     "state": "ZG",
+     "country": "CHE",
+     "postalCode": "6312"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.192337,
+    "longitude": 8.477243,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "Migrol"
+   }
+  },
+  {
+   "id": "6b1100663eed298868354107",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "AC_BASIC",
+   "energyConsumed": 40.5,
+   "timeStamp": "2026-12-03T05:38:46Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-12-02T17:56:35Z",
+    "plugOutTime": "2026-12-03T05:37:42Z",
+    "totalPluggedInTime": 42067,
+    "plugInDte": 96,
+    "totalDistanceAdded": 222
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 6227.411389350891,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 25,
+    "lastSOC": 80,
+    "socDifference": 55
+   },
+   "energyTransferDuration": {
+    "begin": "2026-12-02T17:56:35Z",
+    "end": "2026-12-03T05:37:42Z",
+    "totalTime": 15011
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": null,
+    "address": {
+     "address1": "1 Bahnhofplatz",
+     "address2": null,
+     "city": "Rapperswil-Jona",
+     "state": "SG",
+     "country": "CHE",
+     "postalCode": "8640"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.2267,
+    "longitude": 8.818392,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "UNKNOWN"
+   }
+  },
+  {
+   "id": "6b0fb6a53eed298868330040",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "DC_FAST",
+   "energyConsumed": 5.5,
+   "timeStamp": "2026-12-02T06:11:49Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-12-02T06:04:05Z",
+    "plugOutTime": "2026-12-02T06:10:46Z",
+    "totalPluggedInTime": 401,
+    "plugInDte": 125,
+    "totalDistanceAdded": 30
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 39085.003662109375,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 34,
+    "lastSOC": 42,
+    "socDifference": 8
+   },
+   "energyTransferDuration": {
+    "begin": "2026-12-02T06:04:06Z",
+    "end": "2026-12-02T06:10:46Z",
+    "totalTime": 337
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": "Electra Wädenswil",
+    "address": {
+     "address1": "Zugerstrasse 180",
+     "address2": null,
+     "city": "Wädenswil",
+     "state": "ZH",
+     "country": "CHE",
+     "postalCode": "8820"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.23565,
+    "longitude": 8.635523,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "Electra"
+   }
+  },
+  {
+   "id": "6b0eb7e96efe9a7e6bc40dbf",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "DC_FAST",
+   "energyConsumed": 37.5,
+   "timeStamp": "2026-12-01T12:05:37Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-12-01T11:37:45Z",
+    "plugOutTime": "2026-12-01T12:03:55Z",
+    "totalPluggedInTime": 1570,
+    "plugInDte": 49,
+    "totalDistanceAdded": 212
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 82407.46159340019,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 13,
+    "lastSOC": 61,
+    "socDifference": 48
+   },
+   "energyTransferDuration": {
+    "begin": "2026-12-01T11:37:45Z",
+    "end": "2026-12-01T12:03:55Z",
+    "totalTime": 1520
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": "AMAG Cham",
+    "address": {
+     "address1": "Alte Steinhauserstrasse 1",
+     "address2": null,
+     "city": "Cham",
+     "state": "ZG",
+     "country": "CHE",
+     "postalCode": "6330"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.186952,
+    "longitude": 8.473841,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "AMAG"
+   }
+  },
+  {
+   "id": "6b0c504e55cca9d45aff52f4",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "DC_FAST",
+   "energyConsumed": 45.5,
+   "timeStamp": "2026-11-29T16:18:22Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-11-29T15:50:41Z",
+    "plugOutTime": "2026-11-29T16:17:18Z",
+    "totalPluggedInTime": 1597,
+    "plugInDte": 84,
+    "totalDistanceAdded": 249
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 90626.25312805176,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 22,
+    "lastSOC": 81,
+    "socDifference": 59
+   },
+   "energyTransferDuration": {
+    "begin": "2026-11-29T15:50:42Z",
+    "end": "2026-11-29T16:17:18Z",
+    "totalTime": 1573
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": "Electra Sursee",
+    "address": {
+     "address1": "Surentalstrasse 10",
+     "address2": null,
+     "city": "Sursee",
+     "state": "LU",
+     "country": "CHE",
+     "postalCode": "6210"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.178217,
+    "longitude": 8.110135,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "Electra"
+   }
+  },
+  {
+   "id": "6b0b12f55b2f05595a9ebc4b",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "AC_BASIC",
+   "energyConsumed": 41.5,
+   "timeStamp": "2026-11-28T17:44:21Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-11-28T11:13:29Z",
+    "plugOutTime": "2026-11-28T17:43:16Z",
+    "totalPluggedInTime": 23387,
+    "plugInDte": 83,
+    "totalDistanceAdded": 255
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 5089.6341306353925,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 21,
+    "lastSOC": 80,
+    "socDifference": 59
+   },
+   "energyTransferDuration": {
+    "begin": "2026-11-28T11:13:39Z",
+    "end": "2026-11-28T15:21:03Z",
+    "totalTime": 14841
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": null,
+    "address": {
+     "address1": "1 Bahnhofplatz",
+     "address2": null,
+     "city": "Rapperswil-Jona",
+     "state": "SG",
+     "country": "CHE",
+     "postalCode": "8640"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.2267,
+    "longitude": 8.818424,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "UNKNOWN"
+   }
+  },
+  {
+   "id": "6b09b426a7b140f0cf341eee",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "DC_FAST",
+   "energyConsumed": 23,
+   "timeStamp": "2026-11-27T16:47:34Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-11-27T15:50:50Z",
+    "plugOutTime": "2026-11-27T16:44:39Z",
+    "totalPluggedInTime": 3229,
+    "plugInDte": 45,
+    "totalDistanceAdded": 127
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 22154.347737630207,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 13,
+    "lastSOC": 40,
+    "socDifference": 27
+   },
+   "energyTransferDuration": {
+    "begin": "2026-11-27T15:50:51Z",
+    "end": "2026-11-27T16:44:39Z",
+    "totalTime": 3207
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": "Migrol Steinhausen",
+    "address": {
+     "address1": "Hinterbergstrasse 40",
+     "address2": null,
+     "city": "Steinhausen",
+     "state": "ZG",
+     "country": "CHE",
+     "postalCode": "6312"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.192278,
+    "longitude": 8.477466,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "Migrol"
+   }
+  },
+  {
+   "id": "6b06c1493f8509ba7b807d3c",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "AC_BASIC",
+   "energyConsumed": 50.5,
+   "timeStamp": "2026-11-25T11:06:49Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-11-24T16:45:42Z",
+    "plugOutTime": "2026-11-25T11:05:46Z",
+    "totalPluggedInTime": 66004,
+    "plugInDte": 72,
+    "totalDistanceAdded": 290
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 7273.371801737461,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 16,
+    "lastSOC": 86,
+    "socDifference": 70
+   },
+   "energyTransferDuration": {
+    "begin": "2026-11-24T16:45:52Z",
+    "end": "2026-11-25T11:05:46Z",
+    "totalTime": 18825
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": null,
+    "address": {
+     "address1": "1 Bahnhofplatz",
+     "address2": null,
+     "city": "Rapperswil-Jona",
+     "state": "SG",
+     "country": "CHE",
+     "postalCode": "8640"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.226693,
+    "longitude": 8.818392,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "UNKNOWN"
+   }
+  },
+  {
+   "id": "6b02ce64da16d2bf59478ac3",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "AC_BASIC",
+   "energyConsumed": 55.5,
+   "timeStamp": "2026-11-22T11:13:40Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-11-21T11:51:01Z",
+    "plugOutTime": "2026-11-22T11:12:37Z",
+    "totalPluggedInTime": 84096,
+    "plugInDte": 103,
+    "totalDistanceAdded": 313
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 10100.648491649456,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 28,
+    "lastSOC": 99,
+    "socDifference": 71
+   },
+   "energyTransferDuration": {
+    "begin": "2026-11-21T11:51:01Z",
+    "end": "2026-11-22T11:12:37Z",
+    "totalTime": 19829
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": null,
+    "address": {
+     "address1": "1 Bahnhofplatz",
+     "address2": null,
+     "city": "Rapperswil-Jona",
+     "state": "SG",
+     "country": "CHE",
+     "postalCode": "8640"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.226689,
+    "longitude": 8.818391,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "UNKNOWN"
+   }
+  },
+  {
+   "id": "6affe1dbeca2242489665abe",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "DC_FAST",
+   "energyConsumed": 31.5,
+   "timeStamp": "2026-11-20T05:59:55Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-11-20T05:37:54Z",
+    "plugOutTime": "2026-11-20T05:58:52Z",
+    "totalPluggedInTime": 1258,
+    "plugInDte": 42,
+    "totalDistanceAdded": 174
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 82679.03284872732,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 12,
+    "lastSOC": 54,
+    "socDifference": 42
+   },
+   "energyTransferDuration": {
+    "begin": "2026-11-20T05:37:55Z",
+    "end": "2026-11-20T05:58:52Z",
+    "totalTime": 1234
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": "Electra Wädenswil",
+    "address": {
+     "address1": "Zugerstrasse 180",
+     "address2": null,
+     "city": "Wädenswil",
+     "state": "ZH",
+     "country": "CHE",
+     "postalCode": "8820"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.235644,
+    "longitude": 8.63551,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "Electra"
+   }
+  },
+  {
+   "id": "6afd3867fbd69d0961426227",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "AC_BASIC",
+   "energyConsumed": 47,
+   "timeStamp": "2026-11-18T05:32:24Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-11-17T18:01:41Z",
+    "plugOutTime": "2026-11-18T05:31:20Z",
+    "totalPluggedInTime": 41379,
+    "plugInDte": 57,
+    "totalDistanceAdded": 291
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 10138.827728502678,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 15,
+    "lastSOC": 80,
+    "socDifference": 65
+   },
+   "energyTransferDuration": {
+    "begin": "2026-11-17T18:01:41Z",
+    "end": "2026-11-18T05:31:20Z",
+    "totalTime": 17518
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": null,
+    "address": {
+     "address1": "1 Bahnhofplatz",
+     "address2": null,
+     "city": "Rapperswil-Jona",
+     "state": "SG",
+     "country": "CHE",
+     "postalCode": "8640"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.226711,
+    "longitude": 8.818394,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "UNKNOWN"
+   }
+  },
+  {
+   "id": "6af822227266fc49f6b2473f",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "AC_BASIC",
+   "energyConsumed": 38.5,
+   "timeStamp": "2026-11-14T08:56:02Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-11-13T16:40:48Z",
+    "plugOutTime": "2026-11-14T08:54:57Z",
+    "totalPluggedInTime": 58449,
+    "plugInDte": 113,
+    "totalDistanceAdded": 238
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 10091.35533586333,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 27,
+    "lastSOC": 80,
+    "socDifference": 53
+   },
+   "energyTransferDuration": {
+    "begin": "2026-11-13T16:40:48Z",
+    "end": "2026-11-13T20:31:52Z",
+    "totalTime": 13861
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": null,
+    "address": {
+     "address1": "1 Bahnhofplatz",
+     "address2": null,
+     "city": "Rapperswil-Jona",
+     "state": "SG",
+     "country": "CHE",
+     "postalCode": "8640"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.2267,
+    "longitude": 8.81839,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "UNKNOWN"
+   }
+  },
+  {
+   "id": "6af5985f8ce3c628c62902c3",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "AC_BASIC",
+   "energyConsumed": 36.5,
+   "timeStamp": "2026-11-12T10:43:43Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-11-12T07:03:38Z",
+    "plugOutTime": "2026-11-12T10:42:38Z",
+    "totalPluggedInTime": 13140,
+    "plugInDte": 149,
+    "totalDistanceAdded": 239
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 6775.816161959779,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 34,
+    "lastSOC": 83,
+    "socDifference": 49
+   },
+   "energyTransferDuration": {
+    "begin": "2026-11-12T07:03:38Z",
+    "end": "2026-11-12T10:42:38Z",
+    "totalTime": 13092
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": null,
+    "address": {
+     "address1": "1 Bahnhofplatz",
+     "address2": null,
+     "city": "Rapperswil-Jona",
+     "state": "SG",
+     "country": "CHE",
+     "postalCode": "8640"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.226717,
+    "longitude": 8.818392,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "UNKNOWN"
+   }
+  },
+  {
+   "id": "6af2ae053fe91c9cb1486e30",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "AC_BASIC",
+   "energyConsumed": 46,
+   "timeStamp": "2026-11-10T05:39:17Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-11-09T16:25:28Z",
+    "plugOutTime": "2026-11-10T05:38:14Z",
+    "totalPluggedInTime": 47566,
+    "plugInDte": 348,
+    "totalDistanceAdded": 3
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 6792.628575434916,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 19,
+    "lastSOC": 80,
+    "socDifference": 61
+   },
+   "energyTransferDuration": {
+    "begin": "2026-11-09T16:25:28Z",
+    "end": "2026-11-10T05:38:14Z",
+    "totalTime": 16706
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": null,
+    "address": {
+     "address1": "1 Bahnhofplatz",
+     "address2": null,
+     "city": "Rapperswil-Jona",
+     "state": "SG",
+     "country": "CHE",
+     "postalCode": "8640"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.226706,
+    "longitude": 8.818401,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "UNKNOWN"
+   }
+  },
+  {
+   "id": "6aed8640815a861224bb89ce",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "AC_BASIC",
+   "energyConsumed": 46.5,
+   "timeStamp": "2026-11-06T07:48:16Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-11-05T18:09:26Z",
+    "plugOutTime": "2026-11-06T07:47:12Z",
+    "totalPluggedInTime": 49066,
+    "plugInDte": 62,
+    "totalDistanceAdded": 288
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 9993.091764904204,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 15,
+    "lastSOC": 80,
+    "socDifference": 65
+   },
+   "energyTransferDuration": {
+    "begin": "2026-11-05T18:09:36Z",
+    "end": "2026-11-06T07:20:39Z",
+    "totalTime": 17654
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": null,
+    "address": {
+     "address1": "1 Bahnhofplatz",
+     "address2": null,
+     "city": "Rapperswil-Jona",
+     "state": "SG",
+     "country": "CHE",
+     "postalCode": "8640"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.226699,
+    "longitude": 8.818378,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "UNKNOWN"
+   }
+  },
+  {
+   "id": "6aec1f16019bd85162e1a72a",
+   "deviceId": "WF0TESTVIN0000000",
+   "eventType": "ChargeData",
+   "chargerType": "DC_FAST",
+   "energyConsumed": 11.5,
+   "timeStamp": "2026-11-05T06:15:51Z",
+   "preferredChargeAmount": 0,
+   "targetSoc": 100,
+   "plugDetails": {
+    "plugInTime": "2026-11-05T06:06:14Z",
+    "plugOutTime": "2026-11-05T06:14:46Z",
+    "totalPluggedInTime": 512,
+    "plugInDte": 61,
+    "totalDistanceAdded": 63
+   },
+   "power": {
+    "min": 0,
+    "max": 0,
+    "median": 0,
+    "average": 63606.454172442034,
+    "weightedAverage": 0
+   },
+   "stateOfCharge": {
+    "firstSOC": 16,
+    "lastSOC": 33,
+    "socDifference": 17
+   },
+   "energyTransferDuration": {
+    "begin": "2026-11-05T06:06:15Z",
+    "end": "2026-11-05T06:14:46Z",
+    "totalTime": 495
+   },
+   "location": {
+    "id": 0,
+    "type": "UNSAVED",
+    "name": "MOVE Mobility Wädenswil",
+    "address": {
+     "address1": "Herrlisberg Nord A3",
+     "address2": null,
+     "city": "Wädenswil",
+     "state": "ZH",
+     "country": "CHE",
+     "postalCode": "8820"
+    },
+    "geoHash": null,
+    "tags": null,
+    "latitude": 47.220963,
+    "longitude": 8.661318,
+    "timeZoneOffset": "UTC+01:00",
+    "network": "MOVE Mobility"
+   }
+  }
+ ]
+}

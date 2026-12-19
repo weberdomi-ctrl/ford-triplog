@@ -19,7 +19,7 @@ VEHICLE = {
 
 
 def set_vehicle_states(hass: HomeAssistant, *, ignition="OFF", odometer=1000.0,
-                       soc=50, charging="NOT_CHARGING", lat=47.1756, lon=8.9514) -> None:
+                       soc=50, charging="NOT_CHARGING", lat=47.2267, lon=8.8184) -> None:
     hass.states.async_set(VEHICLE[CONF_IGNITION], ignition)
     hass.states.async_set(VEHICLE[CONF_ODOMETER], str(odometer), {"unit_of_measurement": "km"})
     hass.states.async_set(VEHICLE[CONF_SOC], str(soc), {"unit_of_measurement": "%"})
