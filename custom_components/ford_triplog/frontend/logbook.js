@@ -204,6 +204,42 @@ const STYLE = `
     display: grid; gap: .6rem; cursor: default; }
   form h2 { font-size: .95rem; }
   label { display: grid; gap: .25rem; font-size: .9rem; }
+  .segmented { display: inline-flex; border: 1px solid var(--tl-line); border-radius: 8px; overflow: hidden; }
+  .segmented button { border: 0; border-radius: 0; min-height: 36px; }
+  .segmented button + button { border-left: 1px solid var(--tl-line); }
+  .segmented button[aria-pressed="true"] { background: var(--tl-accent); color: var(--text-primary-color, #fff); }
+  .tabs { margin: .25rem 0 .75rem; }
+  .period { display: flex; align-items: center; gap: .25rem; }
+  .period-label { min-width: 9rem; text-align: center; font-weight: 500; }
+  [hidden] { display: none !important; }
+  .kpi small { display: block; font-size: .78rem; color: var(--tl-muted); margin-top: .1rem; }
+  .kpi small.up { color: var(--warning-color, #f57c00); }
+  .kpi small.down { color: var(--success-color, #43a047); }
+  .statistics { display: grid; gap: 1rem; }
+  .stats-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr); gap: 1rem; align-items: start; }
+  @media (max-width: 900px) { .stats-row { grid-template-columns: minmax(0, 1fr); } }
+  .costs dl { margin-top: 0; }
+  .costs dd b { font-weight: 500; }
+  .costs .detail { display: block; color: var(--tl-muted); font-size: .8rem; }
+  .costs dl.total { border-top: 1px solid var(--tl-line); padding-top: .5rem; margin-top: .6rem; font-weight: 600; }
+  .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; }
+  .stats-card h2 { margin-bottom: .5rem; }
+  .bars svg { display: block; width: 100%; height: auto; }
+  .bars rect.bar { fill: var(--tl-accent); cursor: pointer; }
+  .bars rect.bar:hover, .bars rect.bar:focus-visible { fill: color-mix(in srgb, var(--tl-accent) 70%, var(--primary-text-color)); outline: none; }
+  .bars .axis { stroke: var(--tl-line); }
+  .bars text { font-size: 13px; fill: var(--tl-muted); font-variant-numeric: tabular-nums; }
+  .ranking { list-style: none; margin: 0; padding: 0; }
+  .ranking li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .75rem; padding: .45rem 0; border-top: 1px solid var(--tl-line); }
+  .ranking li:first-child { border-top: 0; }
+  .ranking .what { overflow-wrap: anywhere; }
+  .ranking .value { text-align: right; font-variant-numeric: tabular-nums; }
+  .ranking .meta { grid-column: 1 / -1; font-size: .8rem; color: var(--tl-muted); }
+  .ranking button.ghost { padding: 0; min-height: 0; text-align: left; }
+  table.periods { width: 100%; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
+  table.periods th, table.periods td { padding: .35rem .4rem; border-top: 1px solid var(--tl-line); text-align: right; }
+  table.periods th:first-child, table.periods td:first-child { text-align: left; }
+  table.periods thead th { border-top: 0; color: var(--tl-muted); font-weight: 500; }
   [role=status] { color: var(--tl-muted); }
   [role=alert] { color: var(--error-color); }
   p { margin: .4rem 0; }
@@ -258,13 +294,13 @@ class FordTriplogLogbook extends HTMLElement {
     this.picture.addEventListener("error", () => { this.picture.hidden = true; });
     header.append(
       this.menu, element("h1", "Triplog"), this.picture,
-      this.iconButton("mdi:refresh", this.t("Refresh", "Aktualisieren"), () => this.load()),
+      this.iconButton("mdi:refresh", this.t("Refresh", "Aktualisieren"), () => this.refresh()),
     );
 
     const toolbar = element("div", null, "toolbar");
     this.vehicle = element("select");
     this.vehicle.setAttribute("aria-label", this.t("Vehicle", "Fahrzeug"));
-    this.vehicle.addEventListener("change", () => this.load());
+    this.vehicle.addEventListener("change", () => this.refresh());
     const day = element("div", null, "day");
     this.day = element("input");
     this.day.type = "date";
@@ -279,7 +315,35 @@ class FordTriplogLogbook extends HTMLElement {
         this.load();
       }),
     );
-    toolbar.append(this.vehicle, day);
+    this.dayControls = day;
+    this.periodControls = element("div", null, "period");
+    this.periodSwitch = element("div", null, "segmented");
+    this.periodButtons = {};
+    for (const [period, label] of [
+      ["month", this.t("Month", "Monat")], ["year", this.t("Year", "Jahr")], ["all", this.t("All", "Gesamt")],
+    ]) {
+      const button = this.button(label, () => {
+        this.statsPeriod = period;
+        this.statsKey = null;
+        this.loadStatistics();
+      });
+      this.periodButtons[period] = button;
+      this.periodSwitch.append(button);
+    }
+    this.periodLabel = element("span", null, "period-label");
+    this.periodPrevious = this.iconButton("mdi:chevron-left", this.t("Previous period", "Vorheriger Zeitraum"), () => this.shiftPeriod(-1));
+    this.periodNext = this.iconButton("mdi:chevron-right", this.t("Next period", "Nächster Zeitraum"), () => this.shiftPeriod(1));
+    this.periodControls.append(this.periodSwitch, this.periodPrevious, this.periodLabel, this.periodNext);
+    toolbar.append(this.vehicle, day, this.periodControls);
+
+    this.tabs = element("div", null, "segmented tabs");
+    this.tabButtons = {
+      logbook: this.button(this.t("Logbook", "Logbuch"), () => this.setView("logbook")),
+      statistics: this.button(this.t("Statistics", "Statistik"), () => this.setView("statistics")),
+    };
+    this.tabs.append(this.tabButtons.logbook, this.tabButtons.statistics);
+    this.statsPeriod = "month";
+    this.statsKey = null;
 
     this.status = element("p");
     this.status.setAttribute("role", "status");
@@ -298,7 +362,10 @@ class FordTriplogLogbook extends HTMLElement {
     mapColumn.append(this.mapCard);
     layout.append(timelineColumn, mapColumn);
 
-    this.main.append(header, toolbar, this.status, this.error, this.kpis, layout);
+    this.layout = layout;
+    this.statsView = element("section", null, "statistics");
+    this.statsView.setAttribute("aria-label", this.t("Statistics", "Statistik"));
+    this.main.append(header, this.tabs, toolbar, this.status, this.error, this.kpis, layout, this.statsView);
     const style = element("style", STYLE);
     const mapStyle = element("link");
     mapStyle.rel = "stylesheet";
@@ -310,7 +377,394 @@ class FordTriplogLogbook extends HTMLElement {
       mapStyle.addEventListener("error", () => resolve(false), { once: true });
     });
     root.append(style, mapStyle, this.main);
-    this.load();
+    this.setView("logbook");
+  }
+
+  setView(view) {
+    this.view = view;
+    const stats = view === "statistics";
+    for (const [name, button] of Object.entries(this.tabButtons)) {
+      button.setAttribute("aria-pressed", String(name === view));
+    }
+    this.dayControls.hidden = stats;
+    this.periodControls.hidden = !stats;
+    this.layout.hidden = stats;
+    this.statsView.hidden = !stats;
+    if (stats) {
+      this.stopLiveRefresh();
+      this.clearMap();
+      this.loadStatistics();
+    } else {
+      this.load();
+    }
+  }
+
+  refresh() {
+    if (this.view === "statistics") this.loadStatistics();
+    else this.load();
+  }
+
+  shiftPeriod(step) {
+    const key = this.statsKey;
+    if (!key || this.statsPeriod === "all") return;
+    if (this.statsPeriod === "year") {
+      this.statsKey = String(Number(key) + step);
+    } else {
+      const [year, month] = key.split("-").map(Number);
+      const date = new Date(year, month - 1 + step, 1);
+      this.statsKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+    }
+    this.loadStatistics();
+  }
+
+  periodName(period, key) {
+    if (period === "all" || !key) return this.t("All time", "Gesamt");
+    if (period === "year") return key;
+    const [year, month] = key.split("-").map(Number);
+    return new Intl.DateTimeFormat(this.lang, { month: "long", year: "numeric" }).format(new Date(year, month - 1, 1));
+  }
+
+  // Open the logbook on one day, e.g. from a bar of the month chart.
+  openDay(day) {
+    this.day.value = day;
+    this.setView("logbook");
+  }
+
+  async loadStatistics() {
+    const request = Symbol();
+    this.request = request;
+    this.status.textContent = this.t("Loading…", "Wird geladen…");
+    this.error.textContent = "";
+    for (const [period, button] of Object.entries(this.periodButtons)) {
+      button.setAttribute("aria-pressed", String(period === this.statsPeriod));
+    }
+    const query = { type: "ford_triplog/statistics", period: this.statsPeriod };
+    if (this.vehicle.value) query.entry_id = this.vehicle.value;
+    if (this.statsKey) query.key = this.statsKey;
+    try {
+      const data = await this._hass.callWS(query);
+      if (request !== this.request) return;
+      if (!this.vehicle.options.length) {
+        for (const [id, name] of Object.entries(data.vehicles)) {
+          const option = element("option", String(name).replace(/^Ford Triplog\s*[–-]\s*/, ""));
+          option.value = id;
+          this.vehicle.append(option);
+        }
+      }
+      this.vehicle.value = data.entry_id ?? "";
+      this.statsKey = data.key;
+      this.status.textContent = "";
+      this.renderStatistics(data);
+    } catch (error) {
+      if (request !== this.request) return;
+      this.status.textContent = "";
+      this.error.textContent = error.message ?? String(error);
+    }
+  }
+
+  // "+12 % vs. previous month"; lower consumption is shown as good.
+  change(current, previous, label, lowerIsBetter = false) {
+    if (current == null || previous == null || !Number(previous)) return null;
+    const percent = (Number(current) - Number(previous)) / Math.abs(Number(previous)) * 100;
+    if (Math.abs(percent) < 0.5) return { text: `± 0 % ${label}`, className: "" };
+    const sign = percent > 0 ? "+" : "−";
+    const better = lowerIsBetter ? percent < 0 : null;
+    return {
+      text: `${sign}${this.number(Math.abs(percent), 0)} % ${label}`,
+      className: better == null ? "" : better ? "down" : "up",
+    };
+  }
+
+  renderStatistics(data) {
+    const period = data.period;
+    this.periodLabel.textContent = this.periodName(period, data.key);
+    const today = new Date();
+    const currentMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+    const first = data.first_day ?? null;
+    this.periodPrevious.disabled = period === "all" || !first || (data.key ?? "") <= first.slice(0, data.key.length);
+    this.periodNext.disabled = period === "all" || (data.key ?? "") >= currentMonth.slice(0, (data.key ?? "").length);
+    this.periodPrevious.hidden = this.periodNext.hidden = period === "all";
+
+    const totals = data.totals;
+    const previous = data.previous_totals;
+    const versus = this.versusLabel(period, data.previous_key, data.previous_until);
+    if (!totals || !totals.trip_count) {
+      this.kpis.hidden = true;
+      this.statsView.replaceChildren(element("div", this.t("No trips in this period.", "Keine Fahrten in diesem Zeitraum."), "empty"));
+      return;
+    }
+    const tiles = [
+      [this.t("Trips", "Fahrten"), this.number(totals.trip_count, 0), this.change(totals.trip_count, previous?.trip_count, versus)],
+      [this.t("Distance", "Distanz"), this.measure(totals.distance_km, "km", 0), this.change(totals.distance_km, previous?.distance_km, versus)],
+      [this.t("Driving time", "Fahrzeit"), this.duration(totals.duration_seconds), null],
+      [this.t("Energy used", "Fahrenergie"), this.measure(totals.energy_kwh, "kWh", 0), null],
+      [this.t("Consumption", "Verbrauch"), this.measure(totals.consumption_kwh_100km, "kWh/100 km"),
+        this.change(totals.consumption_kwh_100km, previous?.consumption_kwh_100km, versus, true)],
+      [this.t("Driving days", "Fahrtage"), this.number(totals.driving_days, 0), null],
+      [this.t("Longest trip", "Längste Fahrt"), this.measure(totals.longest_trip_km, "km"), null],
+    ].filter(([, value]) => value);
+    this.kpis.replaceChildren(...tiles.map(([label, value, delta]) => {
+      const tile = element("div", null, "kpi");
+      tile.append(element("span", label), element("b", value));
+      if (delta) tile.append(element("small", delta.text, delta.className));
+      return tile;
+    }));
+    this.kpis.hidden = false;
+
+    const chartCard = element("div", null, "card stats-card bars");
+    chartCard.append(element("h2", this.t("Distance", "Distanz")));
+    chartCard.append(this.barChart(this.chartRows(data), period));
+    const top = element("div", null, "stats-row");
+    top.append(chartCard, this.costCard(data));
+    const cards = [top];
+    if (period !== "month") cards.push(this.periodTable(data.breakdown, period));
+    const grid = element("div", null, "stats-grid");
+    grid.append(
+      this.rankingCard(this.t("Longest trips", "Längste Fahrten"), data.top_trips, (trip) => ({
+        what: `${trip.from} → ${trip.to}`,
+        value: this.measure(trip.distance_km, "km"),
+        meta: [new Intl.DateTimeFormat(this.lang, { dateStyle: "medium" }).format(new Date(trip.start_time)),
+          trip.duration_seconds ? this.duration(trip.duration_seconds) : null,
+          this.measure(trip.consumption_kwh_100km, "kWh/100 km")].filter(Boolean).join(" · "),
+        day: trip.start_time.slice(0, 10),
+      })),
+      this.rankingCard(this.t("Frequent routes", "Häufige Strecken"), data.top_routes, (route) => ({
+        what: route.from === route.to ? route.from : `${route.from} → ${route.to}`,
+        value: `${this.number(route.count, 0)}×`,
+        meta: [this.measure(route.distance_km, "km", 0), this.measure(route.consumption_kwh_100km, "kWh/100 km")].filter(Boolean).join(" · "),
+      })),
+      this.rankingCard(this.t("Frequent destinations", "Häufige Ziele"), data.top_destinations, (item) => ({
+        what: item.name, value: `${this.number(item.count, 0)}×`,
+      })),
+    );
+    this.statsView.replaceChildren(...cards, grid);
+  }
+
+  // "vs. Nov 1–19" in a running month, "vs. previous month" otherwise.
+  versusLabel(period, previousKey, until) {
+    if (until && period === "month" && previousKey) {
+      const [year, month] = previousKey.split("-").map(Number);
+      const monthName = new Intl.DateTimeFormat(this.lang, { month: "short" }).format(new Date(year, month - 1, 1));
+      const lastDay = Number(until.slice(8, 10)) - 1;
+      return this.lang === "de" ? `ggü. 1.–${lastDay}. ${monthName}` : `vs. ${monthName} 1–${lastDay}`;
+    }
+    if (until && period === "year") {
+      const last = new Date(`${until}T12:00:00`);
+      last.setDate(last.getDate() - 1);
+      const date = new Intl.DateTimeFormat(this.lang, { day: "numeric", month: "numeric" }).format(last);
+      return this.t(`vs. previous year until ${date}`, `ggü. Vorjahr bis ${date}`);
+    }
+    return period === "month" ? this.t("vs. previous month", "ggü. Vormonat")
+      : this.t("vs. previous year", "ggü. Vorjahr");
+  }
+
+  costCard(data) {
+    const card = element("div", null, "card stats-card costs");
+    card.append(element("h2", this.t("Costs", "Kosten")));
+    const currency = data.currency || "CHF";
+    const list = element("dl");
+    let total = 0;
+    let hasCost = false;
+    const add = (label, value, detail) => {
+      if (value == null) return;
+      list.append(element("dt", label));
+      const dd = element("dd");
+      dd.append(element("b", value));
+      if (detail) dd.append(element("span", detail, "detail"));
+      list.append(dd);
+    };
+    const places = {
+      home: this.t("Charging at home", "Laden zuhause"),
+      work: this.t("Charging at work", "Laden Arbeit"),
+      external: this.t("Charging on the road", "Laden unterwegs"),
+    };
+    for (const row of data.charge_costs ?? []) {
+      const sameCurrency = !row.currency || row.currency === currency;
+      if (row.cost != null && sameCurrency) {
+        total += row.cost;
+        hasCost = true;
+      }
+      add(
+        places[row.place] ?? row.place,
+        row.cost != null ? this.money(row.cost, row.currency || currency) : this.measure(row.energy_kwh, "kWh", 0),
+        [row.cost != null ? this.measure(row.billed_kwh ?? row.energy_kwh, "kWh", 0) : null,
+          row.price_per_kwh != null ? `Ø ${this.money(row.price_per_kwh, row.currency || currency)}/kWh` : null,
+          `${this.number(row.charge_count, 0)}×`].filter(Boolean).join(" · "),
+      );
+    }
+    const vehicleLabels = {
+      financing: this.t("Financing / leasing", "Finanzierung / Leasing"),
+      insurance: this.t("Insurance", "Versicherung"),
+      road_tax: this.t("Road tax", "Verkehrssteuer"),
+      maintenance_repairs: this.t("Maintenance and repairs", "Service und Reparaturen"),
+      tolls_vignettes: this.t("Tolls and vignettes", "Maut und Vignette"),
+      other_costs: this.t("Other costs", "Übrige Kosten"),
+    };
+    for (const [key, label] of Object.entries(vehicleLabels)) {
+      const value = data.vehicle_costs?.[key];
+      if (!value) continue;
+      total += value;
+      hasCost = true;
+      add(label, this.money(value, currency));
+    }
+    if (!hasCost && !list.childElementCount) {
+      card.append(element("p", this.t("No costs in this period.", "Keine Kosten in diesem Zeitraum.")));
+      return card;
+    }
+    card.append(list);
+    const from = data.first_day;
+    if (data.vehicle_costs && from && (!data.key || from.slice(0, data.key.length) === data.key)
+        && from.slice(0, 7) !== (data.key ?? "").slice(0, 7)) {
+      const start = new Intl.DateTimeFormat(this.lang, { month: "long", year: "numeric" })
+        .format(new Date(Number(from.slice(0, 4)), Number(from.slice(5, 7)) - 1, 1));
+      card.append(element("p", this.t(`Vehicle costs from ${start}, when the first trip was recorded.`,
+        `Fahrzeugkosten ab ${start}, dem Beginn der Aufzeichnung.`), "detail"));
+    }
+    if (hasCost) {
+      const distance = data.totals?.distance_km;
+      const summary = element("dl", null, "total");
+      summary.append(element("dt", this.t("Total", "Total")), element("dd", this.money(total, currency)));
+      if (distance) {
+        summary.append(element("dt", this.t("Per km", "Pro km")), element("dd", this.money(total / distance, currency)));
+      }
+      card.append(summary);
+    }
+    return card;
+  }
+
+  // Breakdown rows with gaps filled: every day of a month, every month of a year.
+  chartRows(data) {
+    const byKey = new Map(data.breakdown.map((row) => [row.key, row]));
+    const pad = (value) => String(value).padStart(2, "0");
+    let keys = data.breakdown.map((row) => row.key);
+    if (data.period === "month" && data.key) {
+      const [year, month] = data.key.split("-").map(Number);
+      const days = new Date(year, month, 0).getDate();
+      keys = Array.from({ length: days }, (_, index) => `${data.key}-${pad(index + 1)}`);
+    } else if (data.period === "year" && data.key) {
+      keys = Array.from({ length: 12 }, (_, index) => `${data.key}-${pad(index + 1)}`);
+    }
+    return keys.map((key) => byKey.get(key) ?? { key, distance_km: 0, trip_count: 0 });
+  }
+
+  barLabel(key, period) {
+    if (period === "month") return String(Number(key.slice(8, 10)));
+    if (period === "year") {
+      return new Intl.DateTimeFormat(this.lang, { month: "short" }).format(new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, 1));
+    }
+    return key;
+  }
+
+  barChart(rows, period) {
+    const ns = "http://www.w3.org/2000/svg";
+    const width = 760;
+    const height = 240;
+    const bottom = 22;
+    const top = 8;
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", this.t("Distance per period", "Distanz pro Zeitraum"));
+    const max = Math.max(1, ...rows.map((row) => row.distance_km || 0));
+    // Room for the largest axis label, e.g. "3.207" or "12,345".
+    const left = 12 + this.number(max, 0).length * 8;
+    const plot = height - top - bottom;
+    const slot = (width - left) / Math.max(rows.length, 1);
+    const add = (tag, attributes, text) => {
+      const node = document.createElementNS(ns, tag);
+      for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+      if (text != null) node.textContent = text;
+      svg.append(node);
+      return node;
+    };
+    add("line", { x1: left, x2: width, y1: top + plot, y2: top + plot, class: "axis" });
+    add("text", { x: left - 4, y: top + 10, "text-anchor": "end" }, this.number(max, 0));
+    add("text", { x: left - 4, y: top + plot, "text-anchor": "end" }, "0");
+    const every = rows.length > 16 ? 5 : 1;
+    rows.forEach((row, index) => {
+      const value = row.distance_km || 0;
+      const barHeight = value / max * plot;
+      const x = left + index * slot + slot * 0.15;
+      if (value > 0) {
+        const bar = add("rect", {
+          x, y: top + plot - barHeight, width: slot * 0.7, height: Math.max(barHeight, 1),
+          rx: 2, class: "bar", tabindex: 0,
+        });
+        const title = document.createElementNS(ns, "title");
+        title.textContent = [
+          this.barLabel(row.key, period),
+          this.measure(value, "km"),
+          `${this.number(row.trip_count, 0)} ${this.t("trips", "Fahrten")}`,
+          this.measure(row.consumption_kwh_100km, "kWh/100 km"),
+        ].filter(Boolean).join(" · ");
+        bar.append(title);
+        const open = () => {
+          if (period === "month") this.openDay(row.key);
+          else {
+            this.statsPeriod = period === "year" ? "month" : "year";
+            this.statsKey = row.key;
+            this.loadStatistics();
+          }
+        };
+        bar.addEventListener("click", open);
+        bar.addEventListener("keydown", (event) => { if (event.key === "Enter") open(); });
+      }
+      if (index % every === 0 || period !== "month") {
+        add("text", { x: left + index * slot + slot / 2, y: height - 6, "text-anchor": "middle" }, this.barLabel(row.key, period));
+      }
+    });
+    return svg;
+  }
+
+  periodTable(rows, period) {
+    const card = element("div", null, "card stats-card");
+    card.append(element("h2", period === "year" ? this.t("Months", "Monate") : this.t("Years", "Jahre")));
+    const table = element("table", null, "periods");
+    const head = element("tr");
+    for (const label of [
+      period === "year" ? this.t("Month", "Monat") : this.t("Year", "Jahr"),
+      this.t("Trips", "Fahrten"), "km", "kWh", "kWh/100 km", "°C",
+    ]) head.append(element("th", label));
+    const thead = element("thead");
+    thead.append(head);
+    const tbody = element("tbody");
+    for (const row of rows) {
+      const line = element("tr");
+      const name = period === "year"
+        ? new Intl.DateTimeFormat(this.lang, { month: "long" }).format(new Date(Number(row.key.slice(0, 4)), Number(row.key.slice(5, 7)) - 1, 1))
+        : row.key;
+      for (const value of [
+        name, this.number(row.trip_count, 0), this.number(row.distance_km, 0), this.number(row.energy_kwh, 0),
+        row.consumption_kwh_100km == null ? "–" : this.number(row.consumption_kwh_100km, 1),
+        row.avg_outside_temp_c == null ? "–" : this.number(row.avg_outside_temp_c, 1),
+      ]) line.append(element("td", value));
+      tbody.append(line);
+    }
+    table.append(thead, tbody);
+    card.append(table);
+    return card;
+  }
+
+  rankingCard(title, items, describe) {
+    const card = element("div", null, "card stats-card");
+    card.append(element("h2", title));
+    if (!items?.length) {
+      card.append(element("p", "–"));
+      return card;
+    }
+    const list = element("ol", null, "ranking");
+    for (const item of items) {
+      const entry = describe(item);
+      const line = element("li");
+      const what = entry.day
+        ? this.button(entry.what, () => this.openDay(entry.day), "ghost what")
+        : element("span", entry.what, "what");
+      line.append(what, element("span", entry.value, "value"));
+      if (entry.meta) line.append(element("span", entry.meta, "meta"));
+      list.append(line);
+    }
+    card.append(list);
+    return card;
   }
 
   // The image URL carries an access token that Home Assistant rotates,

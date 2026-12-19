@@ -21,7 +21,7 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
-from . import trip_climate_storage
+from . import statistics_views, trip_climate_storage
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1959,6 +1959,8 @@ class FordTriplogDatabase:
                     # climate moves out of the trips JSON once.
                     trip_climate_storage.ensure_table(db)
                     trip_climate_storage.migrate(db)
+                    # Statistics are computed in SQL views (2.9).
+                    statistics_views.ensure_views(db)
 
                     db.commit()
 
@@ -2544,6 +2546,81 @@ class FordTriplogDatabase:
                 "Unable to read charging power curve: %s", normalized_id
             )
             return None
+
+    async def set_statistics_capacity(self, capacity_kwh: float | None) -> None:
+        """Battery capacity for legacy trips without a stored capacity."""
+
+        def _write() -> None:
+            with sqlite3.connect(self.db_path) as db:
+                statistics_views.set_default_capacity(
+                    db, self.vehicle_id, capacity_kwh
+                )
+
+        try:
+            await self.hass.async_add_executor_job(_write)
+        except Exception:
+            _LOGGER.exception("Unable to store the statistics battery capacity")
+
+    async def load_trip_totals(
+        self, prefix: str | None = None, until: str | None = None,
+    ) -> dict[str, Any]:
+        """Trip totals from the statistics views (all, a year or a month)."""
+
+        self._log_read(f"view=v_trips prefix={prefix or 'all'} until={until}")
+
+        def _read() -> dict[str, Any]:
+            with sqlite3.connect(self.db_path) as db:
+                return statistics_views.trip_totals(db, self.vehicle_id, prefix, until)
+
+        return await self.hass.async_add_executor_job(_read)
+
+    async def load_trip_periods(self, period: str, prefix: str | None = None) -> list[dict[str, Any]]:
+        """Rows of ``v_trip_months`` or ``v_trip_years`` for this vehicle.
+
+        ``prefix`` limits months to one year (``"2026"``).
+        """
+
+        view, key = (
+            ("v_trip_months", "month") if period == "month" else ("v_trip_years", "year")
+        )
+        self._log_read(f"view={view} prefix={prefix or 'all'}")
+
+        def _read() -> list[dict[str, Any]]:
+            with sqlite3.connect(self.db_path) as db:
+                db.row_factory = sqlite3.Row
+                sql = f"SELECT * FROM {view} WHERE vehicle_id = ?"
+                params: list[Any] = [self.vehicle_id]
+                if prefix:
+                    sql += f" AND {key} LIKE ?"
+                    params.append(f"{prefix}%")
+                sql += f" ORDER BY {key}"
+                return [dict(row) for row in db.execute(sql, params)]
+
+        return await self.hass.async_add_executor_job(_read)
+
+    async def load_trip_statistics(self, period: str, prefix: str | None) -> dict[str, Any]:
+        """Totals, breakdown, trips and data range of one statistics period."""
+
+        self._log_read(f"view=v_trips statistics period={period} prefix={prefix or 'all'}")
+
+        def _read() -> dict[str, Any]:
+            with sqlite3.connect(self.db_path) as db:
+                first, last = statistics_views.trip_range(db, self.vehicle_id)
+                return {
+                    "totals": statistics_views.trip_totals(db, self.vehicle_id, prefix),
+                    "breakdown": statistics_views.trip_breakdown(
+                        db, self.vehicle_id, period, prefix
+                    ),
+                    "trips": statistics_views.period_trips(db, self.vehicle_id, prefix),
+                    "charge_costs": statistics_views.charge_costs(db, self.vehicle_id, prefix),
+                    "vehicle_costs": statistics_views.vehicle_costs(
+                        db, self.vehicle_id, prefix, first[:7] if first else None
+                    ),
+                    "first_day": first,
+                    "last_day": last,
+                }
+
+        return await self.hass.async_add_executor_job(_read)
 
     async def load_charge_power_summaries(self) -> dict[str, dict[str, Any]]:
         """Return charge_id -> summary columns (no samples) for the vehicle."""
