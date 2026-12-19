@@ -337,7 +337,7 @@ class TripStartMixin:
 
         return True
 
-    async def start_trip(self):
+    async def start_trip(self, *, ignore_plug: bool = False):
         # The Smart Trip timeout temporarily places the old trip back into
         # current_trip while saving it. A new ignition edge during this window
         # belongs to a *new* trip, not the one being finalized.
@@ -348,6 +348,22 @@ class TripStartMixin:
                 "deferring new trip start until archive completes"
             )
             return
+
+        # Ignition ON while plugged in (for example heating while charging)
+        # is not driving. Neither start a trip nor resume a paused one; the
+        # coordinator starts it when the cable is removed.
+        if not ignore_plug and self._vehicle_plugged_in():
+            if not self._trip_start_waiting_for_unplug:
+                _LOGGER.info(
+                    "Ignition ON while plugged in or charging; trip starts "
+                    "when the vehicle is unplugged"
+                )
+            self._trip_start_waiting_for_unplug = True
+            self._trip_start_waiting_odometer = optional_float(
+                self._read_vehicle_state().get("odometer")
+            )
+            return
+        self._trip_start_waiting_for_unplug = False
 
         # Smart Trip: Resume paused trip
         if self.trip_pause_data is not None:
@@ -405,6 +421,13 @@ class TripStartMixin:
             longitude=state.get("longitude"),
             address=addr,
         )
+
+        if self.climate_tracker is not None:
+            climate = await self.climate_tracker.async_start_snapshot(
+                state.get("latitude"), state.get("longitude")
+            )
+            self.current_trip.apply_climate(climate)
+            _LOGGER.info("Trip climate at start: %s", climate)
 
         provisional_start = self._trip_start_gps_is_stale(
             self.current_trip,

@@ -3,6 +3,7 @@
 from asyncio import Lock
 from datetime import date
 from math import isfinite
+import hashlib
 from pathlib import Path
 
 import voluptuous as vol
@@ -16,6 +17,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .const import BUILD, CONF_ODOMETER, CONF_SOC, CONF_TRACKER, DOMAIN
+from .coordinator_charge_power import charge_power_value, summarize_charge_power
 from .journey import build_pause_id
 from .location_label import short_location
 from .route_history import async_build_route_feature_collection
@@ -81,6 +83,81 @@ def _zone_name(hass: HomeAssistant, latitude, longitude) -> str | None:
     zone_state = async_active_zone(hass, lat, lon)
     return zone_state.name if zone_state is not None else None
 
+def _iso(value) -> str | None:
+    parsed = _timestamp(value)
+    return parsed.isoformat() if parsed else None
+
+
+def _charge_details(charge) -> dict:
+    """Fields for the expandable charge details in the panel."""
+    start = _timestamp(charge.start_time)
+    # FordPass may set the end to the plug-out time; the end of the energy
+    # transfer (completion) is the better "charging stopped" time.
+    completion = _timestamp(charge.completion_time)
+    end = _timestamp(charge.end_time)
+    stop = completion or end
+    if completion and end and completion > end:
+        stop = end
+    plugged_out = end if end and stop and (end - stop).total_seconds() >= 300 else None
+    address = charge.start_address
+    if isinstance(address, dict):
+        address = address.get("display_name") or format_address_short(address)
+    providers = []
+    for value in (
+        charge.charging_site_operator,
+        charge.charging_site_brand,
+        charge.charging_site_network,
+    ):
+        if value and value not in providers and value != charge.charging_site_name:
+            providers.append(value)
+    energy_charged = charge.energy_added_kwh
+    return {
+        "end_time": stop.isoformat() if stop else None,
+        "plug_out_time": plugged_out.isoformat() if plugged_out else None,
+        # Time with energy transfer: pauses (e.g. finished in the evening,
+        # topped up while preconditioning in the morning) do not count.
+        "duration_seconds": (
+            max(0, int((stop - start).total_seconds() - (charge.pause_duration_seconds or 0)))
+            if start and stop else None
+        ),
+        # Every stop while plugged in is a pause; the last one (until
+        # unplugging) is still open and is not an interruption.
+        "resume_count": max(
+            0,
+            int(charge.pause_count or 0) - (1 if charge.pause_started_at else 0),
+        ),
+        "start_soc": charge.start_soc,
+        "end_soc": charge.end_soc,
+        "soc_added": (
+            round(charge.end_soc - charge.start_soc, 1)
+            if charge.start_soc is not None and charge.end_soc is not None
+            else None
+        ),
+        "charging_type": charge.charging_type,
+        "site_name": charge.charging_site_name,
+        "provider": " · ".join(providers) or None,
+        "address": address if isinstance(address, str) else None,
+        "energy_added_kwh": energy_charged,
+        "energy_source": charge.energy_source,
+        "energy_billed_kwh": charge.energy_billed_kwh,
+        "charging_loss_percent": charge.charging_loss_percent,
+        "price_per_kwh": charge.effective_price_per_kwh,
+    }
+
+
+def _live_power(hass: HomeAssistant, coordinator) -> float | None:
+    """Return the current charging power in kW, if the sensor exists."""
+    entity_id = getattr(coordinator, "charge_power_entity", None)
+    if not entity_id:
+        return None
+    return charge_power_value(hass.states.get(entity_id))
+
+
+def _live_power_curve(coordinator):
+    getter = getattr(coordinator, "charge_power_live_curve", None)
+    return getter() if callable(getter) else None
+
+
 def _timestamp(value):
     try:
         parsed = dt_util.parse_datetime(value or "")
@@ -140,6 +217,12 @@ async def async_logbook(hass, connection, msg):
                     "trip_id", "end_time", "distance_km", "duration_seconds",
                     "energy_used_kwh", "consumption_kwh_100km", "average_speed_kmh",
                     "start_soc", "end_soc", "soc_used", "soc_recovered",
+                    "start_outside_temp_c", "end_outside_temp_c",
+                    "avg_outside_temp_c", "outside_temp_change_c",
+                    "start_elevation_m", "end_elevation_m", "elevation_change_m",
+                    "preconditioned",
+                    "preconditioning_minutes", "preconditioning_on_grid",
+                    "start_plug_connected", "unplugged_minutes_before_start",
                 )
             }
             end = _timestamp(details["end_time"])
@@ -170,7 +253,13 @@ async def async_logbook(hass, connection, msg):
                     "name": receipt.get("original_filename") or receipt.get("filename") or receipt["receipt_id"],
                 })
 
+        coordinator = runtime.get("coordinator")
+        database = getattr(getattr(coordinator, "storage", None), "database", None)
+        power_summaries = (
+            await database.load_charge_power_summaries() if database else {}
+        )
         for charge in await runtime["charge_manager"].async_get_charges():
+            power = power_summaries.get(charge.charge_id) or {}
             add_row(
                 "charge", charge.start_time,
                 charge_id=charge.charge_id,
@@ -182,6 +271,11 @@ async def async_logbook(hass, connection, msg):
                 if charge.energy_billed_kwh is not None else charge.energy_added_kwh,
                 cost_total=charge.cost_total,
                 currency=charge.currency,
+                power_peak_kw=power.get("power_peak_kw"),
+                power_average_kw=power.get("power_average_kw"),
+                power_energy_kwh=power.get("power_energy_kwh"),
+                has_power_curve=bool(power.get("power_sample_count")),
+                **_charge_details(charge),
             )
 
         # A charge in progress is not in the history yet; show it live.
@@ -198,6 +292,9 @@ async def async_logbook(hass, connection, msg):
                 current_soc=current.last_live_charging_soc,
                 energy_kwh=current.charger_energy_output_kwh,
                 charging_type=current.charging_type,
+                charge_id=current.charge_id,
+                power_kw=_live_power(hass, runtime.get("coordinator")),
+                has_power_curve=bool(_live_power_curve(runtime.get("coordinator"))),
             )
 
         for journey in await runtime["journey_storage"].get_all_journeys():
@@ -391,6 +488,51 @@ async def async_edit_charge(hass, connection, msg):
     connection.send_result(msg["id"])
 
 
+def _script_version(script: Path) -> str:
+    """Cache key for the panel script: build plus a content hash.
+
+    Test and beta builds often keep the same BUILD while logbook.js changes;
+    the hash makes the browser load the new script without Ctrl+F5.
+    """
+    try:
+        digest = hashlib.sha256(script.read_bytes()).hexdigest()[:10]
+    except OSError:
+        return str(BUILD)
+    return f"{BUILD}-{digest}"
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): "ford_triplog/logbook/charge_power",
+    vol.Required("entry_id"): str,
+    vol.Required("charge_id"): vol.All(str, vol.Length(min=1)),
+})
+@websocket_api.async_response
+async def async_charge_power(hass, connection, msg):
+    """Return the recorded charging power curve of one charge."""
+    entry_id = msg["entry_id"]
+    if entry_id not in _vehicles(hass):
+        connection.send_error(msg["id"], "not_found", "Vehicle is unavailable")
+        return
+    runtime = hass.data[DOMAIN][entry_id]
+    coordinator = runtime.get("coordinator")
+    curve = _live_power_curve(coordinator)
+    if not curve or curve.get("charge_id") != msg["charge_id"]:
+        curve = await coordinator.storage.database.load_charge_power_curve(
+            msg["charge_id"]
+        )
+    if not curve:
+        connection.send_error(msg["id"], "not_found", "No charging curve")
+        return
+    connection.send_result(msg["id"], {
+        "charge_id": msg["charge_id"],
+        "status": curve.get("status"),
+        "unit": curve.get("unit") or "kW",
+        "samples": curve.get("samples") or [],
+        **summarize_charge_power(curve.get("samples") or []),
+    })
+
+
 async def async_register_logbook(hass: HomeAssistant) -> None:
     """Register the shared sidebar once for all configured vehicles."""
     domain_data = hass.data[DOMAIN]
@@ -406,15 +548,19 @@ async def async_register_logbook(hass: HomeAssistant) -> None:
             websocket_api.async_register_command(hass, async_logbook_route)
             websocket_api.async_register_command(hass, async_attach_receipt)
             websocket_api.async_register_command(hass, async_edit_charge)
+            websocket_api.async_register_command(hass, async_charge_power)
             domain_data[_API_REGISTERED] = True
         if not domain_data.get("_logbook_panel_registered"):
+            script_version = await hass.async_add_executor_job(
+                _script_version, Path(__file__).parent / "frontend" / "logbook.js"
+            )
             await panel_custom.async_register_panel(
                 hass,
                 webcomponent_name="ford-triplog-logbook",
                 frontend_url_path=_PANEL_PATH,
                 sidebar_title="Triplog",
                 sidebar_icon="mdi:book-open-page-variant",
-                module_url=f"{_SCRIPT_PATH}?v={BUILD}",
+                module_url=f"{_SCRIPT_PATH}?v={script_version}",
                 require_admin=True,
                 trust_external=True,
             )

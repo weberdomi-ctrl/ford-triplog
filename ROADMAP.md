@@ -566,6 +566,45 @@ Preparation for 3.x. Behaviour and stored data stay unchanged for existing insta
 
 ---
 
+# Version 2.9 – Trip Climate Context (Beta)
+
+Status: first test builds `2.9.0-beta.1` (Build 29001) and `2.9.0-beta.2` (Build 29002) were built from `release/2.9.0b1` on top of 2.8.0. Ported onto the `2.9.0` development branch on 2026-12-15. Not yet tested on the road.
+
+Goal: explain consumption differences per trip with outside temperature and preconditioning. Ford does not expose the vehicle ambient temperature for the Explorer EV (MEB), neither in the FordPass app nor through the API.
+
+## Implemented – Outside Temperature per Trip
+
+- Optional temperature entity (sensor or weather entity) under Settings → Vehicle sensors
+- Optional checkbox: query Open-Meteo (free, no API key) at the vehicle GPS position, rounded to about 1 km, 8 s timeout
+- Open-Meteo first when enabled; the selected entity is the fallback
+- Stored per trip: `start_outside_temp_c`, `end_outside_temp_c`, `avg_outside_temp_c`, source of each value
+- Values are taken at ignition ON and at the trip-end capture
+
+## Implemented – Preconditioning Context per Trip
+
+- Auto-detected FordPass entities on the vehicle device: `remotestartstatus` (Active/Inactive) and `remotestartcountdown` (remaining minutes, starts at 30)
+- Field test 2026-12-15: the FordPass `RC Start` switch and the remote-start status also follow "climatise now" from the vehicle menu, within about 20 s. Normal heating while driving does not change them.
+- Only the state around ignition ON counts as preconditioning; switching it on while driving does not
+- A finished session still counts when the trip starts within 15 minutes
+- Stored per trip: `preconditioned`, `preconditioning_minutes`, `preconditioning_on_grid` (plug connected during the session), `preconditioning_running_at_start`, `preconditioning_remaining_minutes`
+- Plug state at trip start: `start_plug_connected`, `unplugged_minutes_before_start`
+
+## Implemented – Display and Export
+
+- Triplog panel: trip details show outside temperature (start → end) and preconditioning (duration, grid or battery)
+- Trip CSV export: new climate columns
+- Tests: `test/test_trip_climate_r29.py`
+
+## Open
+
+- Road test with real trips (cold start with and without preconditioning, plugged and unplugged)
+- Choose the default temperature source (Open-Meteo, weather entity or local sensor)
+- Preconditioning sessions are kept in memory only; a Home Assistant restart during preconditioning loses the session start
+- Consumption comparison by temperature band and preconditioning (statistics/dashboard)
+- Background observation: ADAC and others report noticeably more winter range after preconditioning on the grid
+
+---
+
 # Version 3.x – Triplog: Manufacturer-neutral
 
 Version 3.x renames **Ford Triplog** to **Triplog** so vehicles from other
@@ -616,5 +655,5 @@ Additional future development areas include:
 | 2.6 | Released | Vehicle costs/TCO, documents/warranty, route-map metadata and configuration recovery |
 | 2.7 | Released | Dynamic tariffs incl. ct/kWh / Rp/kWh, external charging meters, route export, protected parking GPS, OSRM safeguards and charging reliability |
 | 2.8 | Stable | Triplog sidebar panel, second Route Tracker phone, European tariff currencies, parser profile management, persistent vehicle selection |
-| 2.9 | Planned | Phone GPS start filtering, receipt capture in the panel, EV-vs-ICE comparison, groundwork for core/adapter separation |
+| 2.9 | Planned | Trip climate context (outside temperature, preconditioning; in beta), FordPass charge log, zone names in the panel, phone GPS start filtering, receipt capture in the panel, EV-vs-ICE comparison, groundwork for core/adapter separation |
 | 3.x | Planned | Rename to Triplog, manufacturer-neutral core with vehicle adapters |
