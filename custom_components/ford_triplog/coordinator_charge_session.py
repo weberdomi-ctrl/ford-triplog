@@ -25,6 +25,9 @@ CHARGE_START_SOC_TYPE_POLL_SECONDS = 5
 MAX_LINK_TIME_SECONDS = 1800
 MAX_LINK_DISTANCE_METERS = 300
 
+# Charging counter below this share of the power-curve energy: use the curve.
+CURVE_PREFERRED_BELOW_RATIO = 0.85
+
 
 class ChargeSessionMixin:
     """Charge sessions: start, live snapshots, energy, finish and trip linking."""
@@ -542,10 +545,29 @@ class ChargeSessionMixin:
             if start_soc is not None and end_soc is not None
             else None
         )
-        for source, value in (
-            ("ford_last_charge", energy_fordpass),
-            ("charging_status", energy_charging_status),
+        energy_curve = (
+            self._charge_power_energy_kwh(charge)
+            if hasattr(self, "_charge_power_energy_kwh")
+            else None
+        )
+        # The Ford charging counter can stay far too low across a pause or a
+        # counter reset; the power curve then is the better vehicle value.
+        if energy_curve is not None and (
+            energy_charging_status is None
+            or energy_charging_status < energy_curve * CURVE_PREFERRED_BELOW_RATIO
         ):
+            ordered = (
+                ("ford_last_charge", energy_fordpass),
+                ("power_curve", energy_curve),
+                ("charging_status", energy_charging_status),
+            )
+        else:
+            ordered = (
+                ("ford_last_charge", energy_fordpass),
+                ("charging_status", energy_charging_status),
+                ("power_curve", energy_curve),
+            )
+        for source, value in ordered:
             if value is None or value <= 0:
                 continue
             if plausible_vehicle_energy(value, energy_calculated, soc_delta):

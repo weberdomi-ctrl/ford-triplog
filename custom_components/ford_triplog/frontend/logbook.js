@@ -589,6 +589,7 @@ class FordTriplogLogbook extends HTMLElement {
       fordpass: "FordPass", ford_last_charge: "FordPass", charging_status: this.t("vehicle", "Fahrzeug"),
       charger: this.t("charger", "Ladegerät"), soc_calculated: this.t("calculated from SOC", "aus SOC berechnet"),
       external_meter: this.t("energy meter", "Zähler"), receipt: this.t("receipt", "Beleg"),
+      power_curve: this.t("charging curve", "Ladekurve"),
     };
     const energy = row.energy_added_kwh == null ? null : [
       this.measure(row.energy_added_kwh, "kWh"),
