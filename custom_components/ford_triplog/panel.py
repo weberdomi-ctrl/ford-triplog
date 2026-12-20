@@ -83,6 +83,17 @@ def _zone_name(hass: HomeAssistant, latitude, longitude) -> str | None:
     zone_state = async_active_zone(hass, lat, lon)
     return zone_state.name if zone_state is not None else None
 
+def _in_home_zone(hass: HomeAssistant, latitude, longitude) -> bool:
+    """Whether a point lies in Home Assistant's home zone (zone.home)."""
+    try:
+        lat = float(latitude)
+        lon = float(longitude)
+    except (TypeError, ValueError):
+        return False
+    zone_state = async_active_zone(hass, lat, lon)
+    return zone_state is not None and zone_state.entity_id == "zone.home"
+
+
 def _iso(value) -> str | None:
     parsed = _timestamp(value)
     return parsed.isoformat() if parsed else None
@@ -842,9 +853,13 @@ def _charging_lists(hass: HomeAssistant, data: dict) -> dict:
     data["top_places"] = group(lambda charge: charge["place_label"])
     # Own tariffs are «home» / «work» whatever site or operator is stored;
     # without an operator the charging site name stands for the provider.
+    # Charges in the home zone without the home tariff (e.g. before the
+    # tariff was set up) are home charges too; without operator or site
+    # name the place stands for the provider.
     data["top_providers"] = group(
         lambda charge: place_names.get(charge.get("place"))
-        or charge.get("provider") or charge.get("site_name") or "?"
+        or ("@home" if _in_home_zone(hass, charge.get("latitude"), charge.get("longitude")) else None)
+        or charge.get("provider") or charge.get("site_name") or charge["place_label"]
     )
     data["largest_charges"] = [
         summary(charge) for charge in sorted(

@@ -62,6 +62,14 @@ async def test_charging_statistics(hass, car) -> None:
                 32.09, 13.06, "home_tariff", billed=34.51, loss=2.42, pause_duration_seconds=1020,
                 site="Home", operator="Home"),
     ]
+    charges += [
+        # At home without the home tariff (before it was set up).
+        _charge("20260828T120000", "2026-08-28T12:00:00+02:00", "2026-08-28T15:00:00+02:00",
+                25.0, 6.0, "manual", site="Bahnhofplatz 1, 8640 Rapperswil"),
+        # On the road without operator or site name: the town stands for it.
+        _charge("20260830T120000", "2026-08-30T12:00:00+02:00", "2026-08-30T12:30:00+02:00",
+                20.0, 9.0, "ocr", position=(47.30, 8.60)),
+    ]
     for charge in charges:
         assert await storage.save_charge(dict(charge))
     database = storage.database
@@ -111,10 +119,14 @@ async def test_charging_statistics(hass, car) -> None:
     assert home_19["duration_seconds"] == (214 - 17) * 60
 
     overall = await _statistics(hass, entry_id=entry.entry_id, period="all")
-    assert overall.result["totals"]["charge_count"] == 6
+    assert overall.result["totals"]["charge_count"] == 8
     assert overall.result["previous_totals"] is None
     # One year of data: the overall view shows months.
-    assert [row["key"] for row in overall.result["breakdown"]] == ["2026-11", "2026-12"]
+    assert [row["key"] for row in overall.result["breakdown"]] == ["2026-08", "2026-11", "2026-12"]
+    providers = {item["name"]: item for item in overall.result["top_providers"]}
+    assert providers["@home"]["count"] == 5
+    assert providers["Rapperswil"]["count"] == 1
+    assert "?" not in providers
 
 
 async def test_invalid_period(hass, car) -> None:
