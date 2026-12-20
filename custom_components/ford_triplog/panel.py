@@ -840,9 +840,11 @@ def _charging_lists(hass: HomeAssistant, data: dict) -> dict:
         return sorted(result, key=lambda item: (item["count"], item["energy_kwh"]), reverse=True)[:8]
 
     data["top_places"] = group(lambda charge: charge["place_label"])
+    # Own tariffs are «home» / «work» whatever site or operator is stored;
+    # without an operator the charging site name stands for the provider.
     data["top_providers"] = group(
-        lambda charge: charge.get("provider")
-        or place_names.get(charge.get("place"), "?")
+        lambda charge: place_names.get(charge.get("place"))
+        or charge.get("provider") or charge.get("site_name") or "?"
     )
     data["largest_charges"] = [
         summary(charge) for charge in sorted(

@@ -59,7 +59,8 @@ async def test_charging_statistics(hass, car) -> None:
                 17.5, 6.22, "ocr", dc=True, site="Electra Wädenswil", operator="Electra", position=ROAD,
                 soc=(28, 51)),
         _charge("20261219T121847", "2026-12-19T12:18:00+01:00", "2026-12-19T15:52:00+01:00",
-                32.09, 13.06, "home_tariff", billed=34.51, loss=2.42, pause_duration_seconds=1020),
+                32.09, 13.06, "home_tariff", billed=34.51, loss=2.42, pause_duration_seconds=1020,
+                site="Home", operator="Home"),
     ]
     for charge in charges:
         assert await storage.save_charge(dict(charge))
@@ -94,6 +95,7 @@ async def test_charging_statistics(hass, car) -> None:
     assert places["Home"]["count"] == 2
     assert places["Electra Wädenswil"]["count"] == 2
     providers = {item["name"]: item for item in data["top_providers"]}
+    # Home tariff wins over a stored site operator.
     assert providers["@home"]["count"] == 2
     electra = providers["Electra"]
     assert electra["price_per_kwh"] == pytest.approx(round(12.72 / 35.7, 4))
@@ -111,7 +113,8 @@ async def test_charging_statistics(hass, car) -> None:
     overall = await _statistics(hass, entry_id=entry.entry_id, period="all")
     assert overall.result["totals"]["charge_count"] == 6
     assert overall.result["previous_totals"] is None
-    assert [row["key"] for row in overall.result["breakdown"]] == ["2026"]
+    # One year of data: the overall view shows months.
+    assert [row["key"] for row in overall.result["breakdown"]] == ["2026-11", "2026-12"]
 
 
 async def test_invalid_period(hass, car) -> None:

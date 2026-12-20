@@ -624,11 +624,12 @@ class FordTriplogLogbook extends HTMLElement {
     const cards = [top];
     if (period !== "month") {
       const card = element("div", null, "card stats-card");
-      card.append(element("h2", period === "year" ? this.t("Months", "Monate") : this.t("Years", "Jahre")));
+      const monthly = data.breakdown[0]?.key.length === 7;
+      card.append(element("h2", monthly ? this.t("Months", "Monate") : this.t("Years", "Jahre")));
       const table = element("table", null, "periods");
       const head = element("tr");
       const columns = [
-        [period === "year" ? this.t("Month", "Monat") : this.t("Year", "Jahr"), null],
+        [monthly ? this.t("Month", "Monat") : this.t("Year", "Jahr"), null],
         [this.t("Charges", "Ladungen"), null],
         [this.t("Home kWh", "Zuhause kWh"), "home_kwh"],
         [this.t("Work kWh", "Arbeit kWh"), "work_kwh"],
@@ -642,8 +643,8 @@ class FordTriplogLogbook extends HTMLElement {
       const tbody = element("tbody");
       for (const row of data.breakdown) {
         const line = element("tr");
-        const name = period === "year"
-          ? new Intl.DateTimeFormat(this.lang, { month: "long" }).format(new Date(Number(row.key.slice(0, 4)), Number(row.key.slice(5, 7)) - 1, 1))
+        const name = monthly
+          ? new Intl.DateTimeFormat(this.lang, { month: "long", year: period === "all" ? "numeric" : undefined }).format(new Date(Number(row.key.slice(0, 4)), Number(row.key.slice(5, 7)) - 1, 1))
           : row.key;
         for (const value of [name, this.number(row.charge_count, 0),
           ...["home_kwh", "work_kwh", "external_kwh"].filter((key) => shown.has(key)).map((key) => this.number(row[key], 0)),
@@ -887,8 +888,8 @@ class FordTriplogLogbook extends HTMLElement {
   }
 
   barLabel(key, period) {
-    if (period === "month") return String(Number(key.slice(8, 10)));
-    if (period === "year") {
+    if (key.length === 10) return String(Number(key.slice(8, 10)));
+    if (key.length === 7) {
       return new Intl.DateTimeFormat(this.lang, { month: "short" }).format(new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, 1));
     }
     return key;
@@ -945,9 +946,9 @@ class FordTriplogLogbook extends HTMLElement {
         }
         add("title", {}, [this.barLabel(row.key, period), ...describe(row)].filter(Boolean).join(" · "), group);
         const open = () => {
-          if (period === "month") this.openDay(row.key);
+          if (row.key.length === 10) this.openDay(row.key);
           else {
-            this.statsPeriod = period === "year" ? "month" : "year";
+            this.statsPeriod = row.key.length === 7 ? "month" : "year";
             this.statsKey = row.key;
             this.loadStatistics();
           }
@@ -955,7 +956,7 @@ class FordTriplogLogbook extends HTMLElement {
         group.addEventListener("click", open);
         group.addEventListener("keydown", (event) => { if (event.key === "Enter") open(); });
       }
-      if (index % every === 0 || period !== "month") {
+      if (index % every === 0 || row.key.length !== 10) {
         add("text", { x: left + index * slot + slot / 2, y: height - 6, "text-anchor": "middle" }, this.barLabel(row.key, period));
       }
     });
@@ -976,11 +977,12 @@ class FordTriplogLogbook extends HTMLElement {
 
   periodTable(rows, period) {
     const card = element("div", null, "card stats-card");
-    card.append(element("h2", period === "year" ? this.t("Months", "Monate") : this.t("Years", "Jahre")));
+    const monthly = rows[0]?.key.length === 7;
+    card.append(element("h2", monthly ? this.t("Months", "Monate") : this.t("Years", "Jahre")));
     const table = element("table", null, "periods");
     const head = element("tr");
     for (const label of [
-      period === "year" ? this.t("Month", "Monat") : this.t("Year", "Jahr"),
+      monthly ? this.t("Month", "Monat") : this.t("Year", "Jahr"),
       this.t("Trips", "Fahrten"), "km", "kWh", "kWh/100 km", "°C",
     ]) head.append(element("th", label));
     const thead = element("thead");
@@ -988,8 +990,8 @@ class FordTriplogLogbook extends HTMLElement {
     const tbody = element("tbody");
     for (const row of rows) {
       const line = element("tr");
-      const name = period === "year"
-        ? new Intl.DateTimeFormat(this.lang, { month: "long" }).format(new Date(Number(row.key.slice(0, 4)), Number(row.key.slice(5, 7)) - 1, 1))
+      const name = monthly
+        ? new Intl.DateTimeFormat(this.lang, { month: "long", year: period === "all" ? "numeric" : undefined }).format(new Date(Number(row.key.slice(0, 4)), Number(row.key.slice(5, 7)) - 1, 1))
         : row.key;
       for (const value of [
         name, this.number(row.trip_count, 0), this.number(row.distance_km, 0), this.number(row.energy_kwh, 0),

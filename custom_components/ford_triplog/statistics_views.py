@@ -304,12 +304,27 @@ def trip_totals(
 _BREAKDOWN = {"month": "day", "year": "month", "all": "year"}
 
 
+def _breakdown_key(db: sqlite3.Connection, view: str, vehicle_id: int, period: str) -> str:
+    """Days of a month, months of a year; overall years, or months while
+    there is only one year of data."""
+    key = _BREAKDOWN[period]
+    if period == "all":
+        years = db.execute(
+            f"SELECT COUNT(DISTINCT year) FROM {view} "
+            "WHERE vehicle_id = ? AND include_in_statistics",
+            (int(vehicle_id),),
+        ).fetchone()[0]
+        if years <= 1:
+            return "month"
+    return key
+
+
 def trip_breakdown(
     db: sqlite3.Connection, vehicle_id: int, period: str, prefix: str | None,
 ) -> list[dict]:
     """Per-day, per-month or per-year rows of counted trips in a period."""
 
-    key = _BREAKDOWN[period]
+    key = _breakdown_key(db, "v_trips", vehicle_id, period)
     where = "vehicle_id = ? AND include_in_statistics"
     params: list = [int(vehicle_id)]
     if prefix:
@@ -528,7 +543,7 @@ def charge_breakdown(
 ) -> list[dict]:
     """kWh per day, month or year, split into home, work and external."""
 
-    key = _BREAKDOWN[period]
+    key = _breakdown_key(db, "v_charges", vehicle_id, period)
     where, params = _charge_where(vehicle_id, prefix)
     rows = db.execute(
         f"""
