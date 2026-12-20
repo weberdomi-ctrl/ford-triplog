@@ -2428,6 +2428,7 @@ class FordTriplogLogbook extends HTMLElement {
       merge: this.t("merged", "zusammengeführt"), copy_start: this.t("start taken over", "Start übernommen"),
       copy_end: this.t("end taken over", "Ziel übernommen"),
       route: this.t("route rebuilt", "Route neu aufgebaut"),
+      recalculate: this.t("recalculated", "neu berechnet"),
     };
     const list = element("ol");
     for (const entry of entries) {

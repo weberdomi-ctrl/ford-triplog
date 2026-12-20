@@ -83,6 +83,7 @@
           "vehicle_context": "Fahrzeug",
           "settings": "Einstellungen",
           "journey_management": "Touren verwalten",
+          "trip_management": "Fahrten verwalten",
           "route_management": "Routen-Wartung",
           "pause_management": "Pausen verwalten",
           "charge_management": "Ladevorgänge verwalten",
@@ -103,6 +104,7 @@
           "vehicle_context": "Fahrzeug für fahrzeugspezifische Einstellungen, Wartung und Exporte auswählen.",
           "settings": "Fahrten-, Lade-, Fahrzeug- und Tarifoptionen bearbeiten.",
           "journey_management": "Touren aktualisieren, neu berechnen oder löschen.",
+          "trip_management": "Gespeicherte Fahrten neu berechnen oder löschen.",
           "route_management": "Gespeicherte Routen erneut mit OSRM berechnen, ohne die Raw-GPS-Punkte zu verändern.",
           "pause_management": "Pausen mit Titel, Kategorie, Ort, Notiz und Kosten ergänzen.",
           "charge_management": "Ladevorgänge, Kosten und zugehörige Belege verwalten.",
@@ -1613,6 +1615,43 @@
         "data": {
           "confirm": "Löschen bestätigen"
         }
+      },
+      "trip_management": {
+        "title": "Fahrten verwalten",
+        "description": "Was möchtest du mit den gespeicherten Fahrten tun?",
+        "menu_options": {
+          "trip_recalculate": "Fahrten neu berechnen",
+          "trip_delete": "Fahrten löschen",
+          "init": "Zurück zum Hauptmenü"
+        },
+        "menu_option_descriptions": {
+          "trip_recalculate": "Energie und Verbrauch mit einer Batteriekapazität neu berechnen.",
+          "trip_delete": "Fahrten in einem Zeitraum löschen.",
+          "init": "Zurück zur Ford-Triplog-Übersicht."
+        }
+      },
+      "trip_recalculate": {
+        "title": "Fahrten neu berechnen",
+        "description": "Berechnet Energie und Verbrauch aus dem Batteriestand jeder Fahrt mit der unten angegebenen Batteriekapazität neu, zum Beispiel nach einer Korrektur der Kapazität. Ohne Datum werden alle Fahrten neu berechnet. Fahrten ohne Batteriestand bleiben unverändert. Die Änderung lässt sich im Änderungsprotokoll des Triplog-Panels rückgängig machen.",
+        "data": {
+          "start_date": "Startdatum",
+          "end_date": "Enddatum",
+          "battery_capacity_kwh": "Batteriekapazität",
+          "confirm": "Aktion bestätigen"
+        }
+      },
+      "trip_delete": {
+        "title": "Fahrten löschen",
+        "description": "Löscht alle Fahrten, die im Zeitraum begonnen haben, mit Route und Klimadaten. Touren und Statistik werden neu aufgebaut. Die Fahrten lassen sich im Änderungsprotokoll des Triplog-Panels wiederherstellen.",
+        "data": {
+          "start_date": "Startdatum",
+          "end_date": "Enddatum",
+          "confirm": "Aktion bestätigen"
+        }
+      },
+      "trip_result": {
+        "title": "Fahrten-Aktion abgeschlossen",
+        "description": "Geänderte Fahrten: {trips}\n\nZeitraum: {start_date} bis {end_date}\n\nDie Änderung lässt sich im Änderungsprotokoll des Triplog-Panels rückgängig machen."
       }
     },
     "error": {
@@ -1710,7 +1749,11 @@
       "cost_invalid_amount": "Betrag ungültig. Bitte eine Zahl eingeben.",
       "cost_invalid_duration": "Laufzeit ungültig. Bitte Monate prüfen.",
       "invalid_parser_profile": "Ungültiges Profil. Prüfe Profil-ID, Erkennungsregeln und reguläre Ausdrücke.",
-      "parser_profile_write_failed": "Die Änderung konnte nicht gespeichert werden."
+      "parser_profile_write_failed": "Die Änderung konnte nicht gespeichert werden.",
+      "trip_confirmation_required": "Bitte die Aktion bestätigen.",
+      "trip_range_required": "Bitte Start- und Enddatum wählen.",
+      "trip_invalid_range": "Das Enddatum liegt vor dem Startdatum.",
+      "trip_operation_failed": "Die Fahrten konnten nicht geändert werden. Details im Log."
     },
     "abort": {
       "no_financing_contracts": "Keine Finanzierungsverträge vorhanden.",

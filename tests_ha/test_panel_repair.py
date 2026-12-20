@@ -295,3 +295,74 @@ async def test_saving_repairs_text_addresses(hass, car) -> None:
 
     unchanged = await _repair(hass, entry, action="update_trip", trip_id=trip["trip_id"], changes={})
     assert unchanged.result["log_id"] is None
+
+
+async def test_trip_maintenance_recalculate_and_delete(hass, car) -> None:
+    from custom_components.ford_triplog.panel import async_repair_log
+
+    entry, runtime = await setup_vehicle(hass, car)
+    storage = runtime["coordinator"].storage
+    db_path = storage.database.db_path
+    trips = [
+        _trip("20261201T070000", "2026-12-01T07:00:00+01:00", "2026-12-01T07:30:00+01:00",
+              (1000.0, 1020.0), (80, 70), HOME, UZNACH),
+        _trip("20261202T070000", "2026-12-02T07:00:00+01:00", "2026-12-02T07:30:00+01:00",
+              (1020.0, 1040.0), (70, 60), UZNACH, HOME),
+        _trip("20261210T070000", "2026-12-10T07:00:00+01:00", "2026-12-10T07:30:00+01:00",
+              (1040.0, 1060.0), (60, 50), HOME, UZNACH),
+    ]
+    for trip in trips:
+        assert await storage.save_trip(dict(trip))
+    with sqlite3.connect(db_path) as db:
+        db.execute("INSERT INTO routes (vehicle_id, trip_id, data) VALUES (?, ?, ?)",
+                   (storage.database.vehicle_id, trips[1]["trip_id"], json.dumps({"points": [1]})))
+
+    # A PHEV recorded with 77 kWh instead of 8 kWh.
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "trip_management"})
+    assert result["step_id"] == "trip_management"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "trip_recalculate"})
+    unconfirmed = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"end_date": "2026-12-05", "battery_capacity_kwh": 8, "confirm": False})
+    assert unconfirmed["errors"] == {"base": "trip_confirmation_required"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"end_date": "2026-12-05", "battery_capacity_kwh": 8, "confirm": True})
+    assert result["step_id"] == "trip_result"
+    assert result["description_placeholders"]["trips"] == "2"
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    first = _stored(db_path, "trips", "trip_id", trips[0]["trip_id"])
+    assert (first["battery_capacity_kwh"], first["energy_used_kwh"], first["consumption_kwh_100km"]) == (8.0, 0.8, 4.0)
+    assert _stored(db_path, "trips", "trip_id", trips[2]["trip_id"])["battery_capacity_kwh"] == 77.0
+    with sqlite3.connect(db_path) as db:
+        temp = db.execute("SELECT start_outside_temp_c FROM trip_climate WHERE trip_id = ?",
+                          (trips[0]["trip_id"],)).fetchone()
+    assert temp == (4.0,)
+
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "trip_delete"})
+    missing = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"start_date": "2026-12-02", "end_date": "2026-12-01", "confirm": True})
+    assert missing["errors"] == {"base": "trip_invalid_range"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"start_date": "2026-12-02", "end_date": "2026-12-10", "confirm": True})
+    assert result["description_placeholders"]["trips"] == "2"
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _stored(db_path, "trips", "trip_id", trips[1]["trip_id"]) is None
+    assert _stored(db_path, "routes", "trip_id", trips[1]["trip_id"]) is None
+
+    log = await _call(hass, async_repair_log, type="ford_triplog/repair_log", entry_id=entry.entry_id)
+    entries = log.result["entries"]
+    assert [(item["action"], item["item_id"]) for item in entries] == [
+        ("delete", "2026-12-02 – 2026-12-10"), ("recalculate", "… – 2026-12-05")]
+    # Undo the deletion, then the recalculation: everything as before.
+    for item in entries:
+        undone = await _repair(hass, entry, action="undo", log_id=item["log_id"])
+        assert undone.error is None, undone.error
+    assert _stored(db_path, "routes", "trip_id", trips[1]["trip_id"]) == {"points": [1]}
+    restored = _stored(db_path, "trips", "trip_id", trips[1]["trip_id"])
+    assert restored["battery_capacity_kwh"] == 77.0
+    assert _stored(db_path, "trips", "trip_id", trips[0]["trip_id"])["battery_capacity_kwh"] == 77.0
