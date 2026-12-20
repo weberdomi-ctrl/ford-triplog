@@ -339,7 +339,7 @@ async def async_backfill(
     temperatures: dict[str, dict[str, float]] = {}
     elevations: dict[str, dict[str, float]] = {}
     if temperature:
-        groups, result.skipped_recent = plan_temperature(trips, today or date.today())
+        groups, result.skipped_recent = plan_temperature(trips, today or datetime.now(timezone.utc).date())
         temperatures = await fetch_temperatures(session, groups, result)
     if elevation:
         elevations = await fetch_elevations(session, plan_elevation(trips), result)
