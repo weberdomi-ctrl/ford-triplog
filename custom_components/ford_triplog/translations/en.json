@@ -83,6 +83,7 @@
           "vehicle_context": "Vehicle",
           "settings": "Settings",
           "journey_management": "Manage journeys",
+          "trip_management": "Manage trips",
           "route_management": "Route maintenance",
           "pause_management": "Edit pauses",
           "charge_management": "Charging sessions",
@@ -103,6 +104,7 @@
           "vehicle_context": "Choose the vehicle used for vehicle-specific settings, maintenance and exports.",
           "settings": "Edit trip, charging and vehicle settings.",
           "journey_management": "Update, rebuild or delete journeys.",
+          "trip_management": "Recalculate or delete stored trips.",
           "route_management": "Re-run OSRM map matching for stored routes while keeping raw GPS points unchanged.",
           "pause_management": "Add title, category, location, note and costs to pauses.",
           "charge_management": "Manage charging sessions, costs and related receipts.",
@@ -1613,6 +1615,43 @@
           "home_tariff_price_per_kwh": "Energy price per kWh for this period.",
           "home_tariff_action": "Save, delete, or go back without changes."
         }
+      },
+      "trip_management": {
+        "title": "Manage trips",
+        "description": "What do you want to do with the stored trips?",
+        "menu_options": {
+          "trip_recalculate": "Recalculate trips",
+          "trip_delete": "Delete trips",
+          "init": "Back to main menu"
+        },
+        "menu_option_descriptions": {
+          "trip_recalculate": "Recalculate energy and consumption with a battery capacity.",
+          "trip_delete": "Delete trips in a date range.",
+          "init": "Return to the Ford Triplog overview."
+        }
+      },
+      "trip_recalculate": {
+        "title": "Recalculate trips",
+        "description": "Recalculates energy and consumption from the battery level of each trip with the battery capacity below, for example after correcting the capacity. Without dates, all trips are recalculated. Trips without a battery level stay unchanged. The change can be undone in the change log of the Triplog panel.",
+        "data": {
+          "start_date": "Start date",
+          "end_date": "End date",
+          "battery_capacity_kwh": "Battery capacity",
+          "confirm": "Confirm action"
+        }
+      },
+      "trip_delete": {
+        "title": "Delete trips",
+        "description": "Deletes all trips that started in the date range, with their routes and climate data. Journeys and statistics are rebuilt. The trips can be restored from the change log of the Triplog panel.",
+        "data": {
+          "start_date": "Start date",
+          "end_date": "End date",
+          "confirm": "Confirm action"
+        }
+      },
+      "trip_result": {
+        "title": "Trip action completed",
+        "description": "Trips changed: {trips}\n\nDate range: {start_date} to {end_date}\n\nThe change can be undone in the change log of the Triplog panel."
       }
     },
     "error": {
@@ -1710,7 +1749,11 @@
       "cost_invalid_amount": "Invalid amount. Enter a number.",
       "cost_invalid_duration": "Invalid duration. Check the number of months.",
       "invalid_parser_profile": "Invalid profile. Check its ID, matching rules and regular expressions.",
-      "parser_profile_write_failed": "The change could not be saved."
+      "parser_profile_write_failed": "The change could not be saved.",
+      "trip_confirmation_required": "Please confirm the action.",
+      "trip_range_required": "Choose a start and an end date.",
+      "trip_invalid_range": "The end date is before the start date.",
+      "trip_operation_failed": "The trips could not be changed. See the log for details."
     },
     "abort": {
       "no_financing_contracts": "No financing contracts exist.",
