@@ -183,13 +183,16 @@ def ensure_views(db: sqlite3.Connection) -> None:
     )
 
     db.execute(
-        f"""
+        """
         CREATE VIEW v_charges AS
         SELECT
             ch.vehicle_id,
             ch.charge_id,
             json_extract(ch.data, '$.start_time') AS start_time,
             json_extract(ch.data, '$.end_time') AS end_time,
+            json_extract(ch.data, '$.completion_time') AS completion_time,
+            CAST(json_extract(ch.data, '$.pause_duration_seconds') AS REAL)
+                AS pause_duration_seconds,
             substr(json_extract(ch.data, '$.start_time'), 1, 10) AS day,
             substr(json_extract(ch.data, '$.start_time'), 1, 7) AS month,
             substr(json_extract(ch.data, '$.start_time'), 1, 4) AS year,
@@ -200,13 +203,31 @@ def ensure_views(db: sqlite3.Connection) -> None:
             CAST(json_extract(ch.data, '$.energy_added_kwh') AS REAL) AS energy_kwh,
             json_extract(ch.data, '$.energy_source') AS energy_source,
             CAST(json_extract(ch.data, '$.energy_billed_kwh') AS REAL) AS billed_kwh,
+            CAST(json_extract(ch.data, '$.charging_loss_kwh') AS REAL) AS loss_kwh,
             CAST(json_extract(ch.data, '$.cost_total') AS REAL) AS cost_total,
             upper(json_extract(ch.data, '$.currency')) AS currency,
             COALESCE(json_extract(ch.data, '$.cost_source'), 'none') AS cost_source,
             json_extract(ch.data, '$.charging_type') AS charging_type,
-            json_extract(ch.data, '$.site_name') AS site_name,
-            json_extract(ch.data, '$.provider') AS provider,
-            {_address('address').replace('data', 'ch.data')} AS address,
+            CASE WHEN upper(COALESCE(json_extract(ch.data, '$.charging_type'), ''))
+                LIKE 'DC%' THEN 1 ELSE 0 END AS is_dc,
+            json_extract(ch.data, '$.charging_site_name') AS site_name,
+            COALESCE(
+                json_extract(ch.data, '$.charging_site_operator'),
+                json_extract(ch.data, '$.charging_site_brand'),
+                json_extract(ch.data, '$.charging_site_network')
+            ) AS provider,
+            CAST(json_extract(ch.data, '$.charging_site_power_kw') AS REAL) AS site_power_kw,
+            json_extract(ch.data, '$.start_latitude') AS latitude,
+            json_extract(ch.data, '$.start_longitude') AS longitude,
+            CASE json_type(ch.data, '$.start_address')
+                WHEN 'object' THEN COALESCE(
+                    json_extract(ch.data, '$.start_address.display_name'),
+                    json_extract(ch.data, '$.start_address.display'))
+                ELSE json_extract(ch.data, '$.start_address') END AS address,
+            CASE json_type(ch.data, '$.start_address') WHEN 'object' THEN COALESCE(
+                json_extract(ch.data, '$.start_address.city'),
+                json_extract(ch.data, '$.start_address.town'),
+                json_extract(ch.data, '$.start_address.village')) END AS city,
             p.power_peak_kw,
             p.power_average_kw,
             p.power_energy_kwh
@@ -448,6 +469,121 @@ def _rows(db: sqlite3.Connection, sql: str, params: tuple) -> list[dict]:
     cursor = db.execute(sql, params)
     names = [column[0] for column in cursor.description]
     return [dict(zip(names, row)) for row in cursor.fetchall()]
+
+
+def _charge_where(vehicle_id: int, prefix: str | None) -> tuple[str, list]:
+    where = "vehicle_id = ? AND include_in_statistics"
+    params: list = [int(vehicle_id)]
+    if prefix:
+        where += " AND start_time >= ? AND start_time < ?"
+        params += [prefix, _next_prefix(prefix)]
+    return where, params
+
+
+def charge_totals(
+    db: sqlite3.Connection, vehicle_id: int, prefix: str | None = None,
+    until: str | None = None,
+) -> dict:
+    """Totals of counted charges in a period (``until`` as in ``trip_totals``)."""
+
+    where, params = _charge_where(vehicle_id, prefix)
+    if until and prefix:
+        params[-1] = min(params[-1], until)
+    row = db.execute(
+        f"""
+        SELECT COUNT(*),
+            COALESCE(SUM(energy_kwh), 0),
+            SUM(billed_kwh),
+            SUM(cost_total),
+            SUM(CASE WHEN cost_total IS NOT NULL THEN COALESCE(billed_kwh, energy_kwh) END),
+            SUM(CASE WHEN loss_kwh IS NOT NULL AND billed_kwh > 0 THEN loss_kwh END),
+            SUM(CASE WHEN loss_kwh IS NOT NULL AND billed_kwh > 0 THEN billed_kwh END),
+            SUM(CASE WHEN {_CHARGE_PLACE} = 'home' THEN energy_kwh ELSE 0 END),
+            SUM(CASE WHEN is_dc THEN energy_kwh ELSE 0 END),
+            SUM(is_dc),
+            MAX(power_peak_kw)
+        FROM v_charges WHERE {where}
+        """,
+        params,
+    ).fetchone()
+    (count, energy, billed, cost, priced, loss, loss_base, home, dc_energy,
+     dc_count, peak) = row
+    energy = float(energy or 0)
+    return {
+        "charge_count": int(count or 0),
+        "energy_kwh": round(energy, 1),
+        "billed_kwh": round(float(billed), 1) if billed is not None else None,
+        "cost": round(float(cost), 2) if cost is not None else None,
+        "price_per_kwh": round(cost / priced, 4) if cost is not None and priced else None,
+        "loss_percent": round(loss * 100 / loss_base, 1) if loss is not None and loss_base else None,
+        "home_share_percent": round(float(home or 0) * 100 / energy, 0) if energy else None,
+        "dc_share_percent": round(float(dc_energy or 0) * 100 / energy, 0) if energy else None,
+        "dc_count": int(dc_count or 0),
+        "peak_power_kw": peak,
+    }
+
+
+def charge_breakdown(
+    db: sqlite3.Connection, vehicle_id: int, period: str, prefix: str | None,
+) -> list[dict]:
+    """kWh per day, month or year, split into home, work and external."""
+
+    key = _BREAKDOWN[period]
+    where, params = _charge_where(vehicle_id, prefix)
+    rows = db.execute(
+        f"""
+        SELECT {key}, COUNT(*),
+            ROUND(SUM(CASE WHEN {_CHARGE_PLACE} = 'home' THEN energy_kwh ELSE 0 END), 1),
+            ROUND(SUM(CASE WHEN {_CHARGE_PLACE} = 'work' THEN energy_kwh ELSE 0 END), 1),
+            ROUND(SUM(CASE WHEN {_CHARGE_PLACE} = 'external' THEN energy_kwh ELSE 0 END), 1),
+            ROUND(SUM(cost_total), 2)
+        FROM v_charges WHERE {where} AND {key} IS NOT NULL
+        GROUP BY {key} ORDER BY {key}
+        """,
+        params,
+    ).fetchall()
+    return [
+        {
+            "key": label, "charge_count": int(count),
+            "home_kwh": float(home or 0), "work_kwh": float(work or 0),
+            "external_kwh": float(external or 0),
+            "energy_kwh": round(float(home or 0) + float(work or 0) + float(external or 0), 1),
+            "cost": cost,
+        }
+        for label, count, home, work, external, cost in rows
+    ]
+
+
+def period_charges(
+    db: sqlite3.Connection, vehicle_id: int, prefix: str | None,
+) -> list[dict]:
+    """Counted charges of a period with the fields the charging tab lists."""
+
+    where, params = _charge_where(vehicle_id, prefix)
+    cursor = db.execute(
+        f"""
+        SELECT charge_id, start_time, end_time, completion_time, pause_duration_seconds,
+            start_soc, end_soc, energy_kwh, billed_kwh, cost_total, currency,
+            {_CHARGE_PLACE} AS place, is_dc, charging_type, site_name, provider,
+            site_power_kw, latitude, longitude, address, city,
+            power_peak_kw, power_average_kw
+        FROM v_charges WHERE {where} ORDER BY start_time
+        """,
+        params,
+    )
+    names = [column[0] for column in cursor.description]
+    return [dict(zip(names, row)) for row in cursor.fetchall()]
+
+
+def charge_range(db: sqlite3.Connection, vehicle_id: int) -> tuple[str | None, str | None]:
+    """First and last local day with a counted charge."""
+
+    row = db.execute(
+        "SELECT MIN(day), MAX(day) FROM v_charges "
+        "WHERE vehicle_id = ? AND include_in_statistics",
+        (int(vehicle_id),),
+    ).fetchone()
+    return row[0], row[1]
 
 
 def vehicle_info(db: sqlite3.Connection, vehicle_id: int) -> dict:
