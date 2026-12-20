@@ -4,7 +4,11 @@ from __future__ import annotations
 import ast
 import json
 from pathlib import Path
+import sys
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from release_version import check_version  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "ford_triplog"
 SOURCE = (ROOT / "config_flow.py").read_text(encoding="utf-8")
@@ -55,10 +59,7 @@ class ExpenseDialogR4Tests(unittest.TestCase):
     def test_version_matches_build(self):
         version = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))["version"]
         constants = (ROOT / "const.py").read_text(encoding="utf-8")
-        self.assertRegex(version, r"^2\.\d+\.\d+(?:-beta\.\d+(?:-r\d+)?)?$")
-        self.assertIn(f'VERSION: Final = "{version}"', constants)
-        version_prefix = version.split("-", 1)[0].replace(".", "")
-        self.assertRegex(constants, rf'BUILD: Final = "{version_prefix}\d+"')
+        check_version(self, version, constants)
 
 
 if __name__ == "__main__":

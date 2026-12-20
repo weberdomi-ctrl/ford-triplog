@@ -539,6 +539,12 @@ See [release notes](RELEASE_2.8.0.md).
 
 ---
 
+# Version numbers
+
+The 2.9 series will be released as stable **2027.1.0** (planned January 2027). Later releases use calendar versions like Home Assistant (`YYYY.M.N`, betas `YYYY.M.NbN`). Items listed below as 3.x are planned for later calendar releases; breaking changes are announced in the release notes.
+
+---
+
 # Version 2.9 – Planned
 
 ## Route Quality

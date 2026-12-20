@@ -15,6 +15,15 @@
 - Make the release-specific version and build updates on the dedicated release branch only, not on feature branches. Keep the version in `custom_components/ford_triplog/manifest.json` aligned with `VERSION` in `custom_components/ford_triplog/const.py`, and set `BUILD` there for the release. Build numbers start with the version digits (2.9.0 → `290NN`).
 - Write GitHub entries in English. Replies to issues opened in German may be in German. Release notes and push and merge messages are always in English.
 
+## Versioning from 2027.1.0
+
+- The 2.9 series is released as stable **2027.1.0** (planned January 2027). From then on, versions follow calendar versioning like Home Assistant: `YYYY.M.N` (`2027.1.0`, hotfixes `2027.1.1`), pre-releases `YYYY.M.NbN` and `YYYY.M.NrcN` (`2027.1.0b1`, `2027.1.0rc1`). No leading zero in the month.
+- `BUILD` is year, two-digit month and a running number: `2027.1.0b1` → `20270101`, the next build in that month `20270102`. `test/release_version.py` enforces both schemes.
+- Until then, the 2.9 betas keep `2.9.0-beta.N` / `290NN`, and the 2.8 maintenance line keeps `2.8.N` / `28NNN`.
+- Breaking changes are no longer visible in the version number: list them in a "Breaking changes" section of the release notes.
+- Branches from 2027.1.0 on: development happens on `dev` (created from `2.9.0` together with the first 2027.1.0 pre-release); feature and fix branches start from `dev` and pull requests target `dev`. The live test branch becomes `test/dev-live`. Release branches are `release/YYYY.M.N`. `2.9.0` is then no longer used for new work.
+- GitHub tags and releases use the plain version (`2027.1.0`, `2027.1.0b1`); pre-releases are marked as pre-release on GitHub.
+
 ## Checks before a pull request
 
 - `python -m pytest test -q` (stubbed Home Assistant) and, on `2.9.0`, `python -m pytest tests_ha -q -o asyncio_mode=auto` (real Home Assistant, Python 3.14, see `tests_ha/requirements.txt`).
