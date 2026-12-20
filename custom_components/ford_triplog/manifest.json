@@ -1,7 +1,9 @@
 {
   "domain": "ford_triplog",
   "name": "Ford Triplog",
-  "after_dependencies": [],
+  "after_dependencies": [
+    "recorder"
+  ],
   "codeowners": [
     "@weberdomi-ctrl"
   ],
