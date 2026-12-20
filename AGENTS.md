@@ -21,6 +21,7 @@
 - `BUILD` is year, two-digit month and a running number: `2027.1.0b1` → `20270101`, the next build in that month `20270102`. `test/release_version.py` enforces both schemes.
 - Until then, the 2.9 betas keep `2.9.0-beta.N` / `290NN`, and the 2.8 maintenance line keeps `2.8.N` / `28NNN`.
 - Breaking changes are no longer visible in the version number: list them in a "Breaking changes" section of the release notes.
+- Branches from 2027.1.0 on: development happens on `dev` (created from `2.9.0` together with the first 2027.1.0 pre-release); feature and fix branches start from `dev` and pull requests target `dev`. The live test branch becomes `test/dev-live`. Release branches are `release/YYYY.M.N`. `2.9.0` is then no longer used for new work.
 - GitHub tags and releases use the plain version (`2027.1.0`, `2027.1.0b1`); pre-releases are marked as pre-release on GitHub.
 
 ## Checks before a pull request
