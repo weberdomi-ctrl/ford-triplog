@@ -261,3 +261,44 @@ simulate_dynamic_charging:
           max: 100
           step: any
           mode: box
+
+backfill_trip_climate:
+  name: Fill in temperature and elevation
+  description: >-
+    Look up the outside temperature (Open-Meteo historical weather archive)
+    and the terrain elevation (Open-Meteo elevation API) at start and end
+    of older trips that have none. Existing values are kept. Runs in the
+    background and reports the result as a notification.
+  fields:
+    entry_id:
+      name: Config entry
+      description: Optional; without it, all Ford Triplog vehicles are processed.
+      required: false
+      selector:
+        text:
+    start_date:
+      name: Start date
+      description: Optional first trip date.
+      required: false
+      selector:
+        date:
+    end_date:
+      name: End date
+      description: Optional last trip date.
+      required: false
+      selector:
+        date:
+    temperature:
+      name: Temperature
+      description: Fill in the outside temperature.
+      required: false
+      default: true
+      selector:
+        boolean:
+    elevation:
+      name: Elevation
+      description: Fill in the start and end elevation.
+      required: false
+      default: true
+      selector:
+        boolean:
