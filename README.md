@@ -55,6 +55,8 @@ Pre-release for testing. Ford Triplog 2.9.0 Beta 4 adds **Statistics** and **Cha
 
 Back up your Home Assistant configuration and the Ford Triplog SQLite database before installing a pre-release.
 
+The 2.9 series will be released as stable **2027.1.0**. From then on, Ford Triplog uses calendar versions like Home Assistant (`2027.1.0`, `2027.1.1`, betas `2027.2.0b1`); breaking changes are listed in the release notes.
+
 - [2.9.0 Beta 4 release notes](docs/releases/2.9.0/BETA4_RELEASE_NOTES.md)
 - [2.9.0 Beta 3 release notes](docs/releases/2.9.0/BETA3_RELEASE_NOTES.md)
 
@@ -742,7 +744,7 @@ Simply copy the example configuration into Home Assistant and adjust the entity 
 - Custom receipt parser profile management
 - Vehicle selection restored after restarts
 
-## Version 2.9 — Beta
+## Version 2.9 — Beta (stable as 2027.1.0)
 
 - FordPass charge log, charging power curve and charge details in the panel
 - Outside temperature, preconditioning and elevation per trip; elevation profile above the route map
@@ -758,7 +760,7 @@ Still planned for 2.9:
 - Optional EV versus combustion-engine cost comparison ([#75](https://github.com/weberdomi-ctrl/ford-triplog/issues/75))
 - Groundwork for separating the Triplog core from vehicle adapters
 
-## 3.x — Planned
+## Later — Planned (calendar versions, formerly 3.x)
 
 - Rename **Ford Triplog** to **Triplog**; existing installations keep their configuration, data and entity IDs
 - Manufacturer-neutral Triplog core with vehicle-specific adapters

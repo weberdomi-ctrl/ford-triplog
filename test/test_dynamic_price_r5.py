@@ -5,7 +5,11 @@ import importlib.util
 import json
 from pathlib import Path
 from types import SimpleNamespace
+import sys
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from release_version import check_version  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "ford_triplog"
 spec = importlib.util.spec_from_file_location(
@@ -138,10 +142,7 @@ class PriceUnitR5Tests(unittest.TestCase):
         self.assertIn('price_diagnostics["dynamic_price_interval_count"]', source)
         manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
         constants = (ROOT / "const.py").read_text(encoding="utf-8")
-        self.assertRegex(manifest["version"], r"^2\.\d+\.\d+(?:-beta\.\d+(?:-r\d+)?)?$")
-        self.assertIn(f'VERSION: Final = "{manifest["version"]}"', constants)
-        version_prefix = manifest["version"].split("-", 1)[0].replace(".", "")
-        self.assertRegex(constants, rf'BUILD: Final = "{version_prefix}\d+"')
+        check_version(self, manifest["version"], constants)
 
 
 if __name__ == "__main__":
