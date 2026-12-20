@@ -73,6 +73,7 @@ SERVICE_IMPORT_CHARGING_SITES = "import_charging_sites"
 SERVICE_DOWNLOAD_CHARGING_DATABASE = "download_charging_database"
 SERVICE_UPDATE_JOURNEYS = "update_journeys"
 SERVICE_REBUILD_JOURNEYS = "rebuild_journeys"
+SERVICE_BACKFILL_TRIP_CLIMATE = "backfill_trip_climate"
 SERVICE_DELETE_JOURNEYS = "delete_journeys"
 SERVICE_SET_CHARGE_COST = "set_charge_cost"
 SERVICE_CLEAR_CHARGE_COST = "clear_charge_cost"
@@ -1117,11 +1118,108 @@ async def _async_rebuild_last_route(
     }
 
 
+BACKFILL_TRIP_CLIMATE_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_ENTRY_ID): vol.All(str, vol.Length(min=1)),
+        vol.Optional(ATTR_START_DATE): vol.Coerce(date.fromisoformat),
+        vol.Optional(ATTR_END_DATE): vol.Coerce(date.fromisoformat),
+        vol.Optional("temperature", default=True): bool,
+        vol.Optional("elevation", default=True): bool,
+    }
+)
+
+
+def _backfill_targets(hass: HomeAssistant, entry_id: str | None) -> list[tuple[str, Any]]:
+    """(vehicle name, database) of one or all Ford Triplog vehicles."""
+    domain_data = hass.data.get(DOMAIN)
+    if not isinstance(domain_data, Mapping):
+        raise HomeAssistantError("Ford Triplog is not initialized")
+    targets = []
+    for candidate_id, runtime in domain_data.items():
+        if entry_id and candidate_id != entry_id:
+            continue
+        if not isinstance(runtime, Mapping):
+            continue
+        coordinator = runtime.get("coordinator")
+        database = getattr(getattr(coordinator, "storage", None), "database", None)
+        if database is None:
+            continue
+        entry = hass.config_entries.async_get_entry(candidate_id)
+        name = (entry.title if entry else None) or candidate_id
+        targets.append((str(name), database))
+    if not targets:
+        raise ServiceValidationError("No Ford Triplog vehicle found")
+    return targets
+
+
 async def async_register_services(hass: HomeAssistant) -> None:
     """Register Ford Triplog service actions once."""
 
     from .dynamic_test_simulator import register as register_dynamic_test_simulator
     register_dynamic_test_simulator(hass)
+
+    if not hass.services.has_service(DOMAIN, SERVICE_BACKFILL_TRIP_CLIMATE):
+        backfill_tasks: dict[str, asyncio.Task[Any]] = {}
+
+        async def handle_backfill_trip_climate(call: ServiceCall) -> dict[str, Any]:
+            from homeassistant.components import persistent_notification
+            from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+            from .trip_climate_backfill import async_backfill
+
+            start_date = call.data.get(ATTR_START_DATE)
+            end_date = call.data.get(ATTR_END_DATE)
+            if start_date and end_date and end_date < start_date:
+                raise ServiceValidationError("end_date must not be before start_date")
+            targets = _backfill_targets(hass, call.data.get(ATTR_ENTRY_ID))
+            active = backfill_tasks.get("run")
+            if active is not None and not active.done():
+                return {"status": "already_running"}
+
+            async def _run() -> None:
+                session = async_get_clientsession(hass)
+                lines = []
+                for name, database in targets:
+                    try:
+                        result = await async_backfill(
+                            hass, session, str(database.db_path), database.vehicle_id,
+                            start=start_date, end=end_date,
+                            temperature=call.data["temperature"],
+                            elevation=call.data["elevation"],
+                        )
+                    except Exception:
+                        _LOGGER.exception("Trip climate backfill failed for %s", name)
+                        lines.append(f"- {name}: failed, see the log")
+                        continue
+                    _LOGGER.info("Trip climate backfill for %s: %s", name, result.to_dict())
+                    lines.append(
+                        f"- {name}: {result.temperature_updated} trips with temperature, "
+                        f"{result.elevation_updated} with elevation "
+                        f"({result.trips_checked} checked, {result.skipped_recent} too recent "
+                        f"for the archive, {result.requests} requests, "
+                        f"{result.failed_requests} failed)"
+                    )
+                persistent_notification.async_create(
+                    hass,
+                    "\n".join(lines),
+                    title="Ford Triplog: temperature and elevation filled in",
+                    notification_id=f"{DOMAIN}_backfill_trip_climate",
+                )
+
+            backfill_tasks["run"] = hass.async_create_task(_run())
+            _LOGGER.info(
+                "Trip climate backfill started: vehicles=%s start_date=%s end_date=%s",
+                len(targets), start_date, end_date,
+            )
+            return {"status": "started", "vehicles": [name for name, _db in targets]}
+
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_BACKFILL_TRIP_CLIMATE,
+            handle_backfill_trip_climate,
+            schema=BACKFILL_TRIP_CLIMATE_SCHEMA,
+            supports_response=True,
+        )
 
     if not hass.services.has_service(
         DOMAIN,
