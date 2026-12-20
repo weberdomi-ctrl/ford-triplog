@@ -49,12 +49,13 @@ Your data always remains under your control.
 
 ------------------------------------------------------------------------
 
-## Version 2.9.0 Beta 3 — Pre-release (Build 29003)
+## Version 2.9.0 Beta 4 — Pre-release (Build 29004)
 
-Pre-release for testing. Ford Triplog 2.9.0 Beta 3 adds the **FordPass charge log**, a **charging power curve** with charge details in the panel, **outside temperature, preconditioning and elevation per trip** (optional, via Open-Meteo) and an **elevation profile** above the route map. It no longer starts trips while the vehicle is plugged in, uses the phone trace when FordPass reports a stale position, keeps road-matched parts of a route when only one part fails, and discards idle trips.
+Pre-release for testing. Ford Triplog 2.9.0 Beta 4 adds **Statistics** and **Charging** tabs to the Triplog panel (driving and charging statistics per month, year or overall, costs, a vehicle overview with a leasing mileage projection, and insights such as consumption by temperature, trip length and elevation). Older trips can get their temperature and elevation from Open-Meteo with the new `backfill_trip_climate` service. Administrators can **repair trips and charges** in the panel: correct times, battery levels, energy, costs and positions, take over positions from neighbouring trips or zones, merge or delete charges, rebuild a route from the Home Assistant history, and undo every change from the change log.
 
 Back up your Home Assistant configuration and the Ford Triplog SQLite database before installing a pre-release.
 
+- [2.9.0 Beta 4 release notes](docs/releases/2.9.0/BETA4_RELEASE_NOTES.md)
 - [2.9.0 Beta 3 release notes](docs/releases/2.9.0/BETA3_RELEASE_NOTES.md)
 
 ## Version 2.8.0 — Stable (Build 28011)
@@ -494,6 +495,7 @@ Ford Triplog includes guarded maintenance functions for stored history.
 - Historical near-duplicate Trips are filtered deterministically during a full rebuild
 - Short historical Trip/charging overlaps can be reconciled during maintenance when their locations match
 - Stored GPS routes can be rebuilt through the configured OSRM server
+- Single trips and charges can be repaired in the Triplog panel, with a change log and undo
 - Route maintenance can rebuild the latest route, raw/failed routes or all routes
 - Raw GPS points are preserved when matched route geometry is rebuilt
 
@@ -600,6 +602,21 @@ vehicle and a day, or step through days with the arrows.
 Open **Costs and receipts** on a charging session to update its total cost,
 attach a PDF or image, or download an existing receipt. Select the pencil on a
 stop to enter its title, category, location, note or cost.
+
+- **Statistics tab:** driving statistics per month, year or overall with
+  comparisons, a distance chart, the longest trips, frequent routes and
+  destinations, costs per km and a vehicle overview (leasing end, allowed and
+  projected mileage, warranties, insurance). Insights show consumption by
+  outside temperature, trip length and elevation change, preconditioning and
+  a weekday/hour heatmap.
+- **Charging tab:** charges, energy, costs, average price, losses, home and
+  DC share, the fastest and largest charges, charging locations and providers.
+- **Repair (administrators):** *Repair trip* in the trip details and *Repair
+  charge* next to **Costs and receipts** correct stored values; derived
+  values, statistics and journeys are recalculated. A trip's route can be
+  rebuilt from the phone positions in the Home Assistant history (10 days by
+  default). Every repair appears in the **Change log** below the timeline and
+  can be undone.
 
 The map loads the MapLibre library from jsDelivr and map tiles from
 OpenFreeMap (or swisstopo for aerial imagery). See [Privacy](docs/privacy.md).
@@ -730,6 +747,9 @@ Simply copy the example configuration into Home Assistant and adjust the entity 
 - FordPass charge log, charging power curve and charge details in the panel
 - Outside temperature, preconditioning and elevation per trip; elevation profile above the route map
 - More reliable trip ends and routes when FordPass reports a stale position
+- Statistics and charging tabs in the panel, calculated in SQLite views, with insights and a vehicle overview
+- Temperature and elevation for older trips (`backfill_trip_climate`)
+- Repair trips and charges in the panel, with change log and undo; rebuild routes from the Home Assistant history
 
 Still planned for 2.9:
 
