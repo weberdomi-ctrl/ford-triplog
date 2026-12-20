@@ -470,9 +470,8 @@ Typical cards include:
 -   Gauge
 -   Markdown Card
 
-Example dashboards are available in:
-
-    docs/dashboard.md
+Ford Triplog does not ship dashboard templates; the Triplog panel in the
+sidebar shows trips, charges, statistics and costs.
 
 ------------------------------------------------------------------------
 
