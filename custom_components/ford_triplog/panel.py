@@ -21,6 +21,7 @@ from .coordinator_charge_power import charge_power_value, summarize_charge_power
 from .journey import build_pause_id
 from .location_label import short_location
 from .route_history import async_build_route_feature_collection
+from .repairs import RepairError, TripRepairs
 from .utils import format_address_short
 
 _PANEL_PATH = "ford-triplog-logbook"
@@ -930,6 +931,81 @@ async def async_charging_statistics(hass, connection, msg):
     connection.send_result(msg["id"], result)
 
 
+_REPAIR_ACTIONS = (
+    "update_trip", "copy_endpoint", "delete_trip",
+    "update_charge", "delete_charge", "merge_charges", "undo", "get_trip", "get_charge",
+)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): "ford_triplog/repair",
+    vol.Required("entry_id"): str,
+    vol.Required("action"): vol.In(_REPAIR_ACTIONS),
+    vol.Optional("trip_id"): vol.All(str, vol.Length(min=1)),
+    vol.Optional("charge_id"): vol.All(str, vol.Length(min=1)),
+    vol.Optional("other_id"): vol.All(str, vol.Length(min=1)),
+    vol.Optional("endpoint"): vol.In(["start", "end"]),
+    vol.Optional("source"): vol.In(["previous", "next"]),
+    vol.Optional("changes"): dict,
+    vol.Optional("log_id"): vol.Coerce(int),
+})
+@websocket_api.async_response
+async def async_repair(hass, connection, msg):
+    """Repair a stored trip or charge; every change can be undone."""
+    entry_id = msg["entry_id"]
+    if entry_id not in _vehicles(hass):
+        connection.send_error(msg["id"], "not_found", "Vehicle is unavailable")
+        return
+    repairs = TripRepairs(hass, hass.data[DOMAIN][entry_id])
+    action = msg["action"]
+    try:
+        if action == "update_trip":
+            result = await repairs.async_update_trip(msg["trip_id"], msg.get("changes") or {})
+        elif action == "copy_endpoint":
+            result = await repairs.async_copy_endpoint(
+                msg["trip_id"], msg.get("endpoint", "start"), msg.get("source", "previous")
+            )
+        elif action == "delete_trip":
+            result = await repairs.async_delete_trip(msg["trip_id"])
+        elif action == "update_charge":
+            result = await repairs.async_update_charge(msg["charge_id"], msg.get("changes") or {})
+        elif action == "delete_charge":
+            result = await repairs.async_delete_charge(msg["charge_id"])
+        elif action == "merge_charges":
+            result = await repairs.async_merge_charges(msg["charge_id"], msg["other_id"])
+        elif action == "get_trip":
+            result = await repairs.async_get("trip", msg["trip_id"])
+        elif action == "get_charge":
+            result = await repairs.async_get("charge", msg["charge_id"])
+        else:
+            result = await repairs.async_undo(msg["log_id"])
+    except KeyError as error:
+        connection.send_error(msg["id"], "invalid_format", f"Missing {error.args[0]}")
+        return
+    except RepairError as error:
+        connection.send_error(msg["id"], error.code, str(error))
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): "ford_triplog/repair_log",
+    vol.Required("entry_id"): str,
+    vol.Optional("limit", default=50): vol.All(vol.Coerce(int), vol.Range(min=1, max=500)),
+})
+@websocket_api.async_response
+async def async_repair_log(hass, connection, msg):
+    """List the latest repairs of one vehicle, newest first."""
+    entry_id = msg["entry_id"]
+    if entry_id not in _vehicles(hass):
+        connection.send_error(msg["id"], "not_found", "Vehicle is unavailable")
+        return
+    repairs = TripRepairs(hass, hass.data[DOMAIN][entry_id])
+    connection.send_result(msg["id"], {"entries": await repairs.async_log(msg.get("limit", 50))})
+
+
 async def async_register_logbook(hass: HomeAssistant) -> None:
     """Register the shared sidebar once for all configured vehicles."""
     domain_data = hass.data[DOMAIN]
@@ -948,6 +1024,8 @@ async def async_register_logbook(hass: HomeAssistant) -> None:
             websocket_api.async_register_command(hass, async_charge_power)
             websocket_api.async_register_command(hass, async_statistics)
             websocket_api.async_register_command(hass, async_charging_statistics)
+            websocket_api.async_register_command(hass, async_repair)
+            websocket_api.async_register_command(hass, async_repair_log)
             domain_data[_API_REGISTERED] = True
         if not domain_data.get("_logbook_panel_registered"):
             script_version = await hass.async_add_executor_job(
