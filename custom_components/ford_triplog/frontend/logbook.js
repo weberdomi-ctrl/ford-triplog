@@ -217,6 +217,9 @@ const STYLE = `
   .kpi small.down { color: var(--success-color, #43a047); }
   .statistics { display: grid; gap: 1rem; }
   .section-title { margin: .5rem 0 0; font-size: 1.05rem; }
+  .card-title { display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; margin-bottom: .5rem; }
+  .card-title h2 { margin: 0; }
+  .segmented.small button { min-height: 28px; padding: .15rem .6rem; font-size: .8rem; }
   .insight-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1rem; }
   .bars text.value { fill: var(--primary-text-color); font-size: 13px; }
   .bars text.count { font-size: 11px; }
@@ -887,15 +890,30 @@ class FordTriplogLogbook extends HTMLElement {
     const pair = element("div", null, "insight-pair");
 
     const temperature = element("div", null, "card stats-card");
-    temperature.append(element("h2", this.t("Consumption by outside temperature", "Verbrauch nach Aussentemperatur")));
+    const title = element("div", null, "card-title");
+    title.append(element("h2", this.t("Consumption by outside temperature", "Verbrauch nach Aussentemperatur")));
+    const chartSlot = element("div");
+    const longKm = insights.long_trip_km ?? 10;
+    const showTemperature = (long) => {
+      this.temperatureLongOnly = long;
+      const rows = (long ? insights.by_temperature_long : insights.by_temperature) ?? [];
+      for (const [key, button] of Object.entries(toggle.buttons)) {
+        button.setAttribute("aria-pressed", String((key === "long") === long));
+      }
+      chartSlot.replaceChildren(rows.length
+        ? this.categoryChart(rows.map((row) => ({ ...row, label: `${row.bucket}…${row.bucket + 5} °C` })))
+        : element("p", this.t("No trips with an outside temperature yet.", "Noch keine Fahrten mit Aussentemperatur."), "detail"));
+    };
+    const toggle = element("div", null, "segmented small");
+    toggle.buttons = {
+      all: this.button(this.t("All trips", "Alle Fahrten"), () => showTemperature(false)),
+      long: this.button(this.t(`From ${longKm} km`, `Ab ${longKm} km`), () => showTemperature(true)),
+    };
+    toggle.append(toggle.buttons.all, toggle.buttons.long);
+    title.append(toggle);
+    temperature.append(title, chartSlot);
+    showTemperature(Boolean(this.temperatureLongOnly));
     const coverage = insights.climate_coverage;
-    if (insights.by_temperature?.length) {
-      temperature.append(this.categoryChart(insights.by_temperature.map((row) => ({
-        ...row, label: `${row.bucket}…${row.bucket + 5} °C`,
-      }))));
-    } else {
-      temperature.append(element("p", this.t("No trips with an outside temperature yet.", "Noch keine Fahrten mit Aussentemperatur."), "detail"));
-    }
     if (coverage && coverage.with_temperature < coverage.trip_count) {
       temperature.append(element("p", this.t(
         `${coverage.with_temperature} of ${coverage.trip_count} trips have an outside temperature.`,

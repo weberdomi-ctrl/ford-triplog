@@ -486,6 +486,9 @@ def _rows(db: sqlite3.Connection, sql: str, params: tuple) -> list[dict]:
     return [dict(zip(names, row)) for row in cursor.fetchall()]
 
 
+# Trips from this length show the temperature effect without short trips.
+LONG_TRIP_KM = 10
+
 # Trip length classes for "consumption by distance" (upper bounds in km).
 DISTANCE_CLASSES = (2, 5, 10, 25, 50, 100)
 
@@ -516,6 +519,7 @@ def _consumption_rows(rows) -> list[dict]:
 
 def consumption_by_temperature(
     db: sqlite3.Connection, vehicle_id: int, prefix: str | None, step: int = 5,
+    min_distance_km: float = 0,
 ) -> list[dict]:
     """Consumption per outside-temperature class (``step`` °C wide).
 
@@ -526,6 +530,9 @@ def consumption_by_temperature(
     """
 
     where, params = _trip_where(vehicle_id, prefix)
+    if min_distance_km:
+        where += " AND distance_km >= ?"
+        params.append(float(min_distance_km))
     temperature = "COALESCE(avg_outside_temp_c, start_outside_temp_c)"
     rows = db.execute(
         f"""
