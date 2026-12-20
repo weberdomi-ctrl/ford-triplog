@@ -1,0 +1,24 @@
+name: Publish Ford Triplog 2.9.0-beta.4
+on:
+  push:
+    branches: [publish/2.9.0-beta.4]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 90157fb5200e75516b551ea6dd0a35fa6676c62f
+      - name: Check release metadata
+        run: |
+          python -c 'import json; assert json.load(open("custom_components/ford_triplog/manifest.json"))["version"] == "2.9.0-beta.4"'
+          grep -Fx 'VERSION: Final = "2.9.0-beta.4"' custom_components/ford_triplog/const.py
+          grep -Fx 'BUILD: Final = "29004"' custom_components/ford_triplog/const.py
+          test -s docs/releases/2.9.0/BETA4_RELEASE_NOTES.md
+      - name: Publish GitHub pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create '2.9.0-beta.4' --repo "$GITHUB_REPOSITORY" --target '90157fb5200e75516b551ea6dd0a35fa6676c62f' --title 'Ford Triplog 2.9.0-beta.4' --prerelease --notes-file docs/releases/2.9.0/BETA4_RELEASE_NOTES.md
