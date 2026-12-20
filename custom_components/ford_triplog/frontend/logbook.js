@@ -216,6 +216,14 @@ const STYLE = `
   .kpi small.up { color: var(--warning-color, #f57c00); }
   .kpi small.down { color: var(--success-color, #43a047); }
   .statistics { display: grid; gap: 1rem; }
+  .section-title { margin: .5rem 0 0; font-size: 1.05rem; }
+  .insight-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1rem; }
+  .bars text.value { fill: var(--primary-text-color); font-size: 13px; }
+  .bars text.count { font-size: 11px; }
+  .heatmap svg { max-width: 56rem; }
+  .heatmap rect.heat { fill: var(--tl-accent); }
+  .heatmap rect.heat.empty { fill: var(--tl-line); opacity: .35; }
+  .stats-card p.detail { color: var(--tl-muted); font-size: .8rem; margin: .4rem 0 0; }
   .vehicle-card { margin-bottom: 1rem; }
   .vehicle-card h2 { margin-bottom: .5rem; }
   .vehicle-card .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .7rem 1.2rem; }
@@ -567,7 +575,7 @@ class FordTriplogLogbook extends HTMLElement {
         what: item.name, value: `${this.number(item.count, 0)}×`,
       })),
     );
-    this.statsView.replaceChildren(...cards, grid);
+    this.statsView.replaceChildren(...cards, grid, ...this.insights(data.insights));
   }
 
   renderCharging(data) {
@@ -870,6 +878,132 @@ class FordTriplogLogbook extends HTMLElement {
       card.append(summary);
     }
     return card;
+  }
+
+  // Consumption by temperature and trip length, trip starts by weekday/hour.
+  insights(insights) {
+    if (!insights) return [];
+    const heading = element("h2", this.t("Insights", "Auswertungen"), "section-title");
+    const pair = element("div", null, "insight-pair");
+
+    const temperature = element("div", null, "card stats-card");
+    temperature.append(element("h2", this.t("Consumption by outside temperature", "Verbrauch nach Aussentemperatur")));
+    const coverage = insights.climate_coverage;
+    if (insights.by_temperature?.length) {
+      temperature.append(this.categoryChart(insights.by_temperature.map((row) => ({
+        ...row, label: `${row.bucket}…${row.bucket + 5} °C`,
+      }))));
+    } else {
+      temperature.append(element("p", this.t("No trips with an outside temperature yet.", "Noch keine Fahrten mit Aussentemperatur."), "detail"));
+    }
+    if (coverage && coverage.with_temperature < coverage.trip_count) {
+      temperature.append(element("p", this.t(
+        `${coverage.with_temperature} of ${coverage.trip_count} trips have an outside temperature.`,
+        `${coverage.with_temperature} von ${coverage.trip_count} Fahrten haben eine Aussentemperatur.`), "detail"));
+    }
+
+    const distance = element("div", null, "card stats-card");
+    distance.append(element("h2", this.t("Consumption by trip length", "Verbrauch nach Fahrtlänge")));
+    const limits = insights.distance_classes ?? [];
+    const distanceLabel = (index) => index === 0 ? `< ${limits[0]} km`
+      : index >= limits.length ? `> ${limits[limits.length - 1]} km`
+        : `${limits[index - 1]}–${limits[index]} km`;
+    distance.append(this.categoryChart((insights.by_distance ?? []).map((row) => ({
+      ...row, label: distanceLabel(row.bucket),
+    }))));
+    pair.append(temperature, distance);
+
+    const times = element("div", null, "card stats-card");
+    times.append(element("h2", this.t("When you drive", "Wann gefahren wird")));
+    times.append(this.heatmap(insights.by_weekday_hour ?? []));
+    return [heading, pair, times];
+  }
+
+  // Bars of consumption per class; the label sits under the bar.
+  categoryChart(rows) {
+    const ns = "http://www.w3.org/2000/svg";
+    const width = 520;
+    const height = 220;
+    const top = 22;
+    const bottom = 34;
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.setAttribute("role", "img");
+    const values = rows.map((row) => row.consumption_kwh_100km ?? 0);
+    const max = Math.max(1, ...values);
+    const plot = height - top - bottom;
+    const slot = width / Math.max(rows.length, 1);
+    const add = (tag, attributes, text, parent = svg) => {
+      const node = document.createElementNS(ns, tag);
+      for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+      if (text != null) node.textContent = text;
+      parent.append(node);
+      return node;
+    };
+    add("line", { x1: 0, x2: width, y1: top + plot, y2: top + plot, class: "axis" });
+    rows.forEach((row, index) => {
+      const value = row.consumption_kwh_100km ?? 0;
+      const barHeight = Math.max(value, 0) / max * plot;
+      const x = index * slot + slot * 0.18;
+      const group = add("g", { class: "bar-group", tabindex: 0 });
+      add("rect", { x, y: top + plot - barHeight, width: slot * 0.64, height: Math.max(barHeight, 1), rx: 2, class: "bar" }, null, group);
+      add("title", {}, [row.label, this.measure(row.consumption_kwh_100km, "kWh/100 km"),
+        this.measure(row.distance_km, "km", 0), `${this.number(row.trip_count, 0)} ${this.t("trips", "Fahrten")}`].filter(Boolean).join(" · "), group);
+      add("text", { x: index * slot + slot / 2, y: top + plot - barHeight - 6, "text-anchor": "middle", class: "value" },
+        row.consumption_kwh_100km == null ? "–" : this.number(row.consumption_kwh_100km, 1));
+      add("text", { x: index * slot + slot / 2, y: height - 16, "text-anchor": "middle" }, row.label);
+      add("text", { x: index * slot + slot / 2, y: height - 2, "text-anchor": "middle", class: "count" },
+        `${this.number(row.trip_count, 0)}×`);
+    });
+    const wrap = element("div", null, "bars");
+    wrap.append(svg);
+    wrap.append(element("p", "kWh/100 km", "detail"));
+    return wrap;
+  }
+
+  // Trip starts per weekday (rows) and hour (columns).
+  heatmap(cells) {
+    const ns = "http://www.w3.org/2000/svg";
+    const left = 34;
+    const cell = 26;
+    const top = 4;
+    const width = left + 24 * cell;
+    const height = top + 7 * cell + 20;
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", this.t("Trip starts by weekday and hour", "Fahrtbeginne nach Wochentag und Stunde"));
+    const max = Math.max(1, ...cells.map((item) => item.trip_count));
+    const byKey = new Map(cells.map((item) => [`${item.weekday}-${item.hour}`, item]));
+    const add = (tag, attributes, text, parent = svg) => {
+      const node = document.createElementNS(ns, tag);
+      for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+      if (text != null) node.textContent = text;
+      parent.append(node);
+      return node;
+    };
+    const dayNames = Array.from({ length: 7 }, (_, index) =>
+      new Intl.DateTimeFormat(this.lang, { weekday: "short" }).format(new Date(2026, 0, 5 + index)));
+    for (let day = 0; day < 7; day += 1) {
+      add("text", { x: left - 6, y: top + day * cell + cell * 0.65, "text-anchor": "end" }, dayNames[day]);
+      for (let hour = 0; hour < 24; hour += 1) {
+        const item = byKey.get(`${day}-${hour}`);
+        const rect = add("rect", {
+          x: left + hour * cell + 1, y: top + day * cell + 1, width: cell - 2, height: cell - 2, rx: 3,
+          class: item ? "heat" : "heat empty",
+          style: item ? `opacity: ${0.18 + 0.82 * item.trip_count / max}` : "",
+        });
+        if (item) {
+          add("title", {}, `${dayNames[day]} ${hour}:00–${hour + 1}:00 · ${this.number(item.trip_count, 0)} ${this.t("trips", "Fahrten")} · ${this.measure(item.distance_km, "km", 0)}`, rect);
+        }
+      }
+    }
+    for (let hour = 0; hour < 24; hour += 3) {
+      add("text", { x: left + hour * cell + cell / 2, y: height - 4, "text-anchor": "middle" }, String(hour));
+    }
+    const wrap = element("div", null, "bars heatmap");
+    wrap.append(svg);
+    return wrap;
   }
 
   // Breakdown rows with gaps filled: every day of a month, every month of a year.

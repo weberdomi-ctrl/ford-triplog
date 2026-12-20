@@ -140,3 +140,49 @@ async def test_trip_view_columns(hass, car) -> None:
     assert row["end_address"] == "Zürich"
     assert row["avg_outside_temp_c"] is None
     assert "idx_trips_start_time" in plan
+
+
+async def test_insights(hass, car) -> None:
+    from custom_components.ford_triplog import statistics_views
+
+    _entry, runtime = await setup_vehicle(hass, car)
+    storage = runtime["coordinator"].storage
+    trips = [
+        # Monday 07:00, cold, long.
+        _trip("20261207T070000", "2026-12-07T07:00:00+01:00", 52.0, 2700, 80, 66, 11.0,
+              avg_outside_temp_c=-2.5),
+        # Monday 07:10, cold, short.
+        _trip("20261214T071000", "2026-12-14T07:10:00+01:00", 1.4, 300, 66, 65, 0.77,
+              start_outside_temp_c=1.0),
+        # Saturday 14:00, mild, middle.
+        _trip("20261219T140000", "2026-12-19T14:00:00+01:00", 8.0, 900, 65, 63, 1.3,
+              avg_outside_temp_c=4.9),
+        # No temperature.
+        _trip("20261220T090000", "2026-12-20T09:00:00+01:00", 120.0, 5400, 90, 60, 21.0),
+    ]
+    for trip in trips:
+        assert await storage.save_trip(dict(trip))
+    db_path = storage.database.db_path
+    vid = storage.database.vehicle_id
+    with sqlite3.connect(db_path) as db:
+        temperature = {
+            row["bucket"]: row for row in statistics_views.consumption_by_temperature(db, vid, "2026-12")
+        }
+        distance = {row["bucket"]: row for row in statistics_views.consumption_by_distance(db, vid, None)}
+        hours = statistics_views.trips_by_weekday_hour(db, vid, None)
+        coverage = statistics_views.climate_coverage(db, vid, None)
+
+    # -2.5 °C falls into -5…0, 1.0 and 4.9 °C into 0…5.
+    assert set(temperature) == {-5, 0}
+    assert temperature[-5]["trip_count"] == 1
+    assert temperature[0]["trip_count"] == 2
+    assert temperature[0]["consumption_kwh_100km"] == round((0.77 + 1.3) * 100 / 9.4, 1)
+    # Classes: <2, 2–5, 5–10, 10–25, 25–50, 50–100, >100 km.
+    assert distance[0]["trip_count"] == 1
+    assert distance[2]["trip_count"] == 1
+    assert distance[5]["trip_count"] == 1
+    assert distance[6]["trip_count"] == 1
+    assert {(h["weekday"], h["hour"]): h["trip_count"] for h in hours} == {
+        (0, 7): 2, (5, 14): 1, (6, 9): 1,
+    }
+    assert coverage == {"trip_count": 4, "with_temperature": 3}

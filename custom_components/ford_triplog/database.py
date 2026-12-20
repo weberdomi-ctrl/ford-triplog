@@ -2617,6 +2617,21 @@ class FordTriplogDatabase:
                         db, self.vehicle_id, prefix, first[:7] if first else None
                     ),
                     "vehicle": statistics_views.vehicle_info(db, self.vehicle_id),
+                    "insights": {
+                        "by_temperature": statistics_views.consumption_by_temperature(
+                            db, self.vehicle_id, prefix
+                        ),
+                        "by_distance": statistics_views.consumption_by_distance(
+                            db, self.vehicle_id, prefix
+                        ),
+                        "by_weekday_hour": statistics_views.trips_by_weekday_hour(
+                            db, self.vehicle_id, prefix
+                        ),
+                        "climate_coverage": statistics_views.climate_coverage(
+                            db, self.vehicle_id, prefix
+                        ),
+                        "distance_classes": list(statistics_views.DISTANCE_CLASSES),
+                    },
                     "first_day": first,
                     "last_day": last,
                 }
