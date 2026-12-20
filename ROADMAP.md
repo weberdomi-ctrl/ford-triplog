@@ -519,7 +519,7 @@ See [release notes](RELEASE_2.8.0.md).
 - Live row for a charge in progress
 - Vehicle picture from the vehicle integration where available
 - Editing of charge costs, receipts and stop details in the panel
-- Optional Lovelace statistics dashboard template
+- Optional Lovelace statistics dashboard template (removed in 2027.1.0; replaced by the panel tabs)
 
 ## Implemented – Route Tracker
 
