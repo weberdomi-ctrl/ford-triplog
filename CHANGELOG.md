@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.9.0-beta.4 (pre-release, build 29004)
+
+### Added
+- Statistics tab in the Triplog panel: driving statistics per month, year or overall with comparisons, distance chart, longest trips, frequent routes and destinations, costs per km and a vehicle overview with a leasing mileage projection.
+- Charging tab: charges, energy, costs, average price, losses, home and DC share, fastest and largest charges, charging locations and providers.
+- Insights: consumption by outside temperature, trip length and elevation change, preconditioning below 10 °C, weekday/hour heatmap.
+- Service `ford_triplog.backfill_trip_climate`: outside temperature and elevation for older trips from Open-Meteo; existing values are kept.
+- Repair trips and charges in the panel (administrators): times, odometer, SOC, energy, costs and positions (map, zone, neighbouring trip), merge and delete charges, delete trips, rebuild a route from the Home Assistant recorder history; change log with undo.
+
+### Changed
+- Statistics are calculated in SQLite views with indexes on the start time.
+
+See [2.9.0 Beta 4 release notes](docs/releases/2.9.0/BETA4_RELEASE_NOTES.md) and [Beta 3 release notes](docs/releases/2.9.0/BETA3_RELEASE_NOTES.md).
+
 ## 2.9.0-beta.2 (test build 29002)
 
 ### Added
