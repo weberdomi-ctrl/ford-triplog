@@ -22,7 +22,7 @@ from typing import Any
 
 from homeassistant.util import dt as dt_util
 
-from . import trip_climate_storage
+from . import route_repair, trip_climate_storage
 from .charge import Charge
 from .trip import Trip
 
@@ -170,6 +170,15 @@ def _day(value: Any) -> date | None:
     return dt_util.as_local(parsed).date()
 
 
+def _broken_address(value: Any) -> bool:
+    """Addresses written back as text (e.g. by hand-made SQL) instead of an object."""
+    if value is None:
+        return False
+    if not isinstance(value, dict):
+        return True
+    return any('{"display' in str(value.get(key) or "") for key in ("display", "display_name"))
+
+
 def _number(value: Any, name: str) -> float | None:
     if value is None or value == "":
         return None
@@ -214,6 +223,7 @@ class TripRepairs:
         self.history = runtime.get("history")
         self.journey_rebuilder = runtime.get("journey_rebuilder")
         self.charge_manager = runtime.get("charge_manager")
+        self.runtime = runtime
 
     # --- helpers ----------------------------------------------------------
 
@@ -289,6 +299,13 @@ class TripRepairs:
                         clean.get(f"{endpoint}_longitude", data.get(f"{endpoint}_longitude")),
                     )
         data.update(clean)
+        for endpoint in ("start", "end"):
+            key = f"{endpoint}_address"
+            if _broken_address(data.get(key)):
+                data[key] = await self._address(data.get(f"{endpoint}_latitude"), data.get(f"{endpoint}_longitude"))
+                clean.setdefault(key, data[key])
+        if not clean:
+            return {"log_id": None, "trip": before["data"]}
         if data.get("start_time") and data.get("end_time") and data["end_time"] < data["start_time"]:
             raise RepairError("invalid_value", "The end is before the start")
         data = self._recalculate_trip(data)
@@ -330,10 +347,47 @@ class TripRepairs:
             raise RepairError("not_found", "No neighbouring trip")
         other = "end" if endpoint == "start" else "start"
         changes = {f"{endpoint}_{key}": neighbour.get(f"{other}_{key}") for key in ENDPOINT_KEYS}
+        if _broken_address(changes[f"{endpoint}_address"]):
+            # Leave it to update_trip to look the address up again.
+            del changes[f"{endpoint}_address"]
         if changes[f"{endpoint}_latitude"] is None:
             raise RepairError("not_found", "The neighbouring trip has no position")
         result = await self.async_update_trip(trip_id, changes, action=f"copy_{endpoint}")
         return result
+
+    async def async_rebuild_route(self, trip_id: str, entity_id: str | None = None) -> dict[str, Any]:
+        """Rebuild the route from the recorder history and match it again."""
+        before = await self._run(snapshot_trip, self.vehicle_id, trip_id)
+        if before is None:
+            raise RepairError("not_found", "Trip not found")
+        try:
+            built = await route_repair.async_build_route(self.hass, self.runtime, before["data"], entity_id)
+        except route_repair.RouteRepairError as err:
+            raise RepairError(err.code, str(err)) from err
+        old_route = before.get("route") or {}
+        route_storage = self.runtime["route_storage"]
+        await route_storage.async_save_route(
+            trip_id=trip_id, source_type="ha_recorder", points=built["points"],
+            created_at=old_route.get("created_at") or dt_util.utcnow().isoformat(),
+            matched_route=built["matched_route"], osrm_match_status=built["osrm_match_status"],
+            osrm_match_reason=built["osrm_match_reason"], notify=False,
+        )
+        summary = f"{built['entity_id']}, {len(built['points'])} points, OSRM {built['osrm_match_status']}"
+
+        def _apply(db):
+            after = snapshot_trip(db, self.vehicle_id, trip_id)
+            return _log(db, self.vehicle_id, "trip", trip_id, "route", summary, [before], [after])
+
+        log_id = await self._run(_apply)
+        await self._refresh({_day(before["data"].get("start_time"))})
+        return {
+            "log_id": log_id, "entity_id": built["entity_id"], "points": len(built["points"]),
+            "osrm_match_status": built["osrm_match_status"], "osrm_match_reason": built["osrm_match_reason"],
+            "candidates": built["candidates"],
+        }
+
+    def route_sources(self) -> list[str]:
+        return route_repair.tracker_entities(self.runtime)
 
     async def async_delete_trip(self, trip_id: str) -> dict[str, Any]:
         before = await self._run(snapshot_trip, self.vehicle_id, trip_id)

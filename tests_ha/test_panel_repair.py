@@ -203,3 +203,95 @@ async def test_repair_get_returns_stored_values(hass, car) -> None:
     assert found.result["data"]["start_outside_temp_c"] == 4.0
     missing = await _repair(hass, entry, action="get_charge", charge_id="nope")
     assert missing.error[0] == "not_found"
+
+
+class _Tracker:
+    source_type = "ha_device_tracker"
+    osrm_enabled = False
+    osrm_url = ""
+    osrm_match_radius = 25.0
+    osrm_min_trip_distance_km = 3.0
+
+    def _source_entities(self):
+        return ["device_tracker.phone_a", "device_tracker.phone_b"]
+
+
+class _State:
+    def __init__(self, when, lat, lon, accuracy=8):
+        from homeassistant.util import dt as dt_util
+
+        self.last_updated = dt_util.parse_datetime(when)
+        self.attributes = {"latitude": lat, "longitude": lon, "gps_accuracy": accuracy, "altitude": 420}
+
+
+async def test_rebuild_route_from_recorder(hass, car, monkeypatch) -> None:
+    from custom_components.ford_triplog import route_repair
+
+    entry, runtime = await setup_vehicle(hass, car)
+    runtime["route_tracker"] = _Tracker()
+    storage = runtime["coordinator"].storage
+    trip = _trip("20261218T170000", "2026-12-18T17:00:00+01:00", "2026-12-18T17:20:00+01:00",
+                 (1000.0, 13.0 + 1000.0), (80, 76), HOME, UZNACH)
+    assert await storage.save_trip(dict(trip))
+    steps = 12
+    trace = [
+        _State(f"2026-12-18T16:{1 + index:02d}:00+00:00",
+               HOME[0] + (UZNACH[0] - HOME[0]) * index / steps,
+               HOME[1] + (UZNACH[1] - HOME[1]) * index / steps)
+        for index in range(steps + 1)
+    ]
+    # No fix and a coarse position are left out.
+    trace.insert(3, _State("2026-12-18T16:03:30+00:00", 47.0, 8.0, accuracy=0))
+    trace.insert(5, _State("2026-12-18T16:04:30+00:00", 47.0, 8.0, accuracy=500))
+    histories = {"device_tracker.phone_a": [], "device_tracker.phone_b": trace}
+    requested = []
+
+    async def _history(hass, entity_id, start, end):
+        requested.append(entity_id)
+        return histories[entity_id]
+
+    monkeypatch.setattr(route_repair, "async_history_states", _history)
+
+    found = await _repair(hass, entry, action="get_trip", trip_id=trip["trip_id"])
+    assert found.result["route_sources"] == ["device_tracker.phone_a", "device_tracker.phone_b"]
+
+    rebuilt = await _repair(hass, entry, action="rebuild_route", trip_id=trip["trip_id"])
+    assert rebuilt.error is None, rebuilt.error
+    assert rebuilt.result["entity_id"] == "device_tracker.phone_b"
+    assert rebuilt.result["candidates"] == {"device_tracker.phone_a": 0, "device_tracker.phone_b": 13}
+    route = _stored(storage.database.db_path, "routes", "trip_id", trip["trip_id"])
+    assert route["source_type"] == "ha_recorder"
+    assert all(point["latitude"] != 47.0 for point in route["points"])
+    assert route["points"][1]["altitude"] == 420
+
+    histories["device_tracker.phone_b"] = []
+    missing = await _repair(hass, entry, action="rebuild_route", trip_id=trip["trip_id"])
+    assert missing.error[0] == "no_trace"
+
+    undone = await _repair(hass, entry, action="undo", log_id=rebuilt.result["log_id"])
+    assert undone.error is None, undone.error
+    assert _stored(storage.database.db_path, "routes", "trip_id", trip["trip_id"]) is None
+
+
+async def test_saving_repairs_text_addresses(hass, car) -> None:
+    entry, runtime = await setup_vehicle(hass, car)
+    storage = runtime["coordinator"].storage
+
+    async def _geocode(state):
+        return {"display": "Bahnhofplatz, 8640 Rapperswil", "city": "Rapperswil"}
+
+    runtime["coordinator"]._get_address = _geocode
+    trip = _trip("20261219T115400", "2026-12-19T11:54:00+01:00", "2026-12-19T12:01:00+01:00",
+                 (1000.0, 1003.0), (66, 66), UZNACH, HOME)
+    # Written back as text by hand-made SQL.
+    trip["end_address"] = '{"display":"74, 8863 {"display":"74'
+    assert await storage.save_trip(dict(trip))
+
+    saved = await _repair(hass, entry, action="update_trip", trip_id=trip["trip_id"], changes={})
+    assert saved.error is None, saved.error
+    data = _stored(storage.database.db_path, "trips", "trip_id", trip["trip_id"])
+    assert data["end_address"] == {"display": "Bahnhofplatz, 8640 Rapperswil", "city": "Rapperswil"}
+    assert data["start_address"] == {"display_name": "Start"}
+
+    unchanged = await _repair(hass, entry, action="update_trip", trip_id=trip["trip_id"], changes={})
+    assert unchanged.result["log_id"] is None

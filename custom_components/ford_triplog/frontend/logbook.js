@@ -2151,6 +2151,32 @@ class FordTriplogLogbook extends HTMLElement {
     return set;
   }
 
+  // Home Assistant zones as quick positions; the panel then shows the zone name.
+  zonePicker(set, prefix) {
+    const zones = Object.values(this._hass.states)
+      .filter((state) => state.entity_id.startsWith("zone.") && state.attributes.latitude != null && !state.attributes.passive)
+      .sort((a, b) => String(a.attributes.friendly_name).localeCompare(String(b.attributes.friendly_name)));
+    if (!zones.length) return null;
+    const label = element("label", this.t("Zone", "Zone"));
+    const select = element("select");
+    const none = element("option", "–");
+    none.value = "";
+    select.append(none);
+    for (const zone of zones) {
+      const option = element("option", zone.attributes.friendly_name ?? zone.entity_id);
+      option.value = zone.entity_id;
+      select.append(option);
+    }
+    select.addEventListener("change", () => {
+      const zone = this._hass.states[select.value];
+      if (!zone) return;
+      set.querySelector(`[name=${prefix}_latitude]`).value = Number(zone.attributes.latitude).toFixed(6);
+      set.querySelector(`[name=${prefix}_longitude]`).value = Number(zone.attributes.longitude).toFixed(6);
+    });
+    label.append(select);
+    return label;
+  }
+
   // Small map with a draggable pin; moving it fills the coordinate fields.
   async repairMap(set, prefix, stored) {
     const lat = set.querySelector(`[name=${prefix}_latitude]`);
@@ -2182,7 +2208,9 @@ class FordTriplogLogbook extends HTMLElement {
     const loading = element("p", this.t("Loading…", "Lade…"));
     container.append(loading);
     try {
-      return (await this.repairCall(payload)).data;
+      const result = await this.repairCall(payload);
+      this.repairSources = result.route_sources ?? [];
+      return result.data;
     } catch (error) {
       this.error.textContent = error.message ?? String(error);
       return null;
@@ -2208,7 +2236,8 @@ class FordTriplogLogbook extends HTMLElement {
       "start_latitude", "start_longitude", "end_latitude", "end_longitude", "notes"];
     const { form, finish } = this.form(container, this.t("Repair trip", "Fahrt reparieren"), async (values) => {
       const changes = this.repairChanges(values, stored, names);
-      if (Object.keys(changes).length) await this.repairCall({ action: "update_trip", trip_id: row.trip_id, changes });
+      // Sent even without changes: the backend also repairs broken addresses.
+      await this.repairCall({ action: "update_trip", trip_id: row.trip_id, changes });
     });
     form.classList.add("repair");
     form.append(element("p", this.t(
@@ -2231,6 +2260,8 @@ class FordTriplogLogbook extends HTMLElement {
         [`${prefix}_latitude`, this.t("Latitude", "Breitengrad"), "number"],
         [`${prefix}_longitude`, this.t("Longitude", "Längengrad"), "number"],
       ], stored);
+      const zone = this.zonePicker(set, prefix);
+      if (zone) set.append(zone);
       const address = stored[`${prefix}_address`];
       if (address) set.append(element("p", typeof address === "string" ? address : (address.display ?? address.display_name ?? "")));
       const rowActions = element("div", null, "row-actions");
@@ -2245,6 +2276,7 @@ class FordTriplogLogbook extends HTMLElement {
       );
       set.append(rowActions);
     }
+    form.append(this.routeRebuild(row));
     field(form, "notes", this.t("Note", "Notiz"), "text", stored.notes).maxLength = 2000;
     const remove = this.button(this.t("Delete trip", "Fahrt löschen"), () => this.repairAction(
       this.t("Delete this trip? It can be restored from the change log.",
@@ -2253,6 +2285,50 @@ class FordTriplogLogbook extends HTMLElement {
     ), "ghost danger");
     finish();
     form.querySelector(".actions")?.append(remove);
+  }
+
+  // Route from the Home Assistant recorder history (phone positions).
+  routeRebuild(row) {
+    const set = element("fieldset");
+    set.append(element("legend", this.t("Route", "Route")));
+    set.append(element("p", this.t(
+      "Rebuilds the route from the phone positions in the Home Assistant history (kept 10 days by default) and matches it to the roads again.",
+      "Baut die Route aus den Handy-Positionen im Home-Assistant-Verlauf neu auf (standardmässig 10 Tage gespeichert) und gleicht sie wieder mit den Strassen ab.",
+    )));
+    const label = element("label", this.t("Phone", "Handy"));
+    const select = element("select");
+    const automatic = element("option", this.t("Automatic", "Automatisch"));
+    automatic.value = "";
+    select.append(automatic);
+    for (const entity of this.repairSources ?? []) {
+      const option = element("option", this._hass.states[entity]?.attributes?.friendly_name ?? entity);
+      option.value = entity;
+      select.append(option);
+    }
+    label.append(select);
+    const result = element("p");
+    result.setAttribute("role", "status");
+    const rowActions = element("div", null, "row-actions");
+    const rebuild = this.button(this.t("Rebuild route from history", "Route aus HA-Verlauf neu aufbauen"), async () => {
+      rebuild.disabled = true;
+      result.textContent = this.t("Rebuilding…", "Wird neu aufgebaut…");
+      try {
+        const done = await this.repairCall({
+          action: "rebuild_route", trip_id: row.trip_id, ...(select.value ? { entity_id: select.value } : {}),
+        });
+        const matched = { complete: this.t("matched to roads", "auf Strassen abgeglichen"),
+          partial: this.t("partly matched", "teilweise abgeglichen") }[done.osrm_match_status]
+          ?? this.t("raw GPS", "rohes GPS");
+        result.textContent = `${this._hass.states[done.entity_id]?.attributes?.friendly_name ?? done.entity_id}: ${done.points} ${this.t("points", "Punkte")}, ${matched}`;
+        await this.load();
+      } catch (error) {
+        result.textContent = error.message ?? String(error);
+        rebuild.disabled = false;
+      }
+    });
+    rowActions.append(rebuild);
+    set.append(label, rowActions, result);
+    return set;
   }
 
   async repairCharge(row, container) {
@@ -2289,6 +2365,8 @@ class FordTriplogLogbook extends HTMLElement {
       ["start_latitude", this.t("Latitude", "Breitengrad"), "number"],
       ["start_longitude", this.t("Longitude", "Längengrad"), "number"],
     ], stored);
+    const zone = this.zonePicker(set, "start");
+    if (zone) set.append(zone);
     const site = [stored.charging_site_name, stored.charging_site_operator].filter(Boolean).join(" · ");
     if (site) set.append(element("p", site));
     const rowActions = element("div", null, "row-actions");
@@ -2349,6 +2427,7 @@ class FordTriplogLogbook extends HTMLElement {
       update: this.t("changed", "geändert"), delete: this.t("deleted", "gelöscht"),
       merge: this.t("merged", "zusammengeführt"), copy_start: this.t("start taken over", "Start übernommen"),
       copy_end: this.t("end taken over", "Ziel übernommen"),
+      route: this.t("route rebuilt", "Route neu aufgebaut"),
     };
     const list = element("ol");
     for (const entry of entries) {
