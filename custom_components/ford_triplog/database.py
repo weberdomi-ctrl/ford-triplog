@@ -2621,6 +2621,11 @@ class FordTriplogDatabase:
                         "by_temperature": statistics_views.consumption_by_temperature(
                             db, self.vehicle_id, prefix
                         ),
+                        "by_temperature_long": statistics_views.consumption_by_temperature(
+                            db, self.vehicle_id, prefix,
+                            min_distance_km=statistics_views.LONG_TRIP_KM,
+                        ),
+                        "long_trip_km": statistics_views.LONG_TRIP_KM,
                         "by_distance": statistics_views.consumption_by_distance(
                             db, self.vehicle_id, prefix
                         ),

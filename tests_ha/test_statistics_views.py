@@ -172,6 +172,10 @@ async def test_insights(hass, car) -> None:
         hours = statistics_views.trips_by_weekday_hour(db, vid, None)
         coverage = statistics_views.climate_coverage(db, vid, None)
 
+    with sqlite3.connect(db_path) as db:
+        long_only = statistics_views.consumption_by_temperature(db, vid, "2026-12", min_distance_km=10)
+    # Only the 52 km trip is long enough.
+    assert [(row["bucket"], row["trip_count"]) for row in long_only] == [(-5, 1)]
     # -2.5 °C falls into -5…0, 1.0 and 4.9 °C into 0…5.
     assert set(temperature) == {-5, 0}
     assert temperature[-5]["trip_count"] == 1
