@@ -486,6 +486,127 @@ def _rows(db: sqlite3.Connection, sql: str, params: tuple) -> list[dict]:
     return [dict(zip(names, row)) for row in cursor.fetchall()]
 
 
+# Trips from this length show the temperature effect without short trips.
+LONG_TRIP_KM = 10
+
+# Trip length classes for "consumption by distance" (upper bounds in km).
+DISTANCE_CLASSES = (2, 5, 10, 25, 50, 100)
+
+
+def _trip_where(vehicle_id: int, prefix: str | None) -> tuple[str, list]:
+    where = "vehicle_id = ? AND include_in_statistics AND distance_km > 0"
+    params: list = [int(vehicle_id)]
+    if prefix:
+        where += " AND start_time >= ? AND start_time < ?"
+        params += [prefix, _next_prefix(prefix)]
+    return where, params
+
+
+def _consumption_rows(rows) -> list[dict]:
+    result = []
+    for bucket, count, distance, energy in rows:
+        result.append({
+            "bucket": bucket,
+            "trip_count": int(count),
+            "distance_km": round(float(distance or 0), 1),
+            "energy_kwh": round(float(energy or 0), 2),
+            "consumption_kwh_100km": (
+                round(float(energy) * 100 / float(distance), 1) if distance else None
+            ),
+        })
+    return result
+
+
+def consumption_by_temperature(
+    db: sqlite3.Connection, vehicle_id: int, prefix: str | None, step: int = 5,
+    min_distance_km: float = 0,
+) -> list[dict]:
+    """Consumption per outside-temperature class (``step`` °C wide).
+
+    Uses the trip average, else the start temperature. ``bucket`` is the
+    lower bound of the class, e.g. ``0`` for 0 to under 5 °C. SQLite's
+    floor() needs the optional math functions, so negative values are
+    shifted by 1000 °C before truncating.
+    """
+
+    where, params = _trip_where(vehicle_id, prefix)
+    if min_distance_km:
+        where += " AND distance_km >= ?"
+        params.append(float(min_distance_km))
+    temperature = "COALESCE(avg_outside_temp_c, start_outside_temp_c)"
+    rows = db.execute(
+        f"""
+        SELECT CAST(({temperature} + 1000) / {int(step)} AS INTEGER) * {int(step)} - 1000 AS bucket,
+            COUNT(*), SUM(distance_km), SUM(energy_kwh)
+        FROM v_trips WHERE {where} AND {temperature} IS NOT NULL
+        GROUP BY bucket ORDER BY bucket
+        """,
+        params,
+    ).fetchall()
+    return _consumption_rows(rows)
+
+
+def consumption_by_distance(
+    db: sqlite3.Connection, vehicle_id: int, prefix: str | None,
+) -> list[dict]:
+    """Consumption per trip length class; ``bucket`` is the class index."""
+
+    where, params = _trip_where(vehicle_id, prefix)
+    cases = " ".join(
+        f"WHEN distance_km < {limit} THEN {index}"
+        for index, limit in enumerate(DISTANCE_CLASSES)
+    )
+    rows = db.execute(
+        f"""
+        SELECT CASE {cases} ELSE {len(DISTANCE_CLASSES)} END AS bucket,
+            COUNT(*), SUM(distance_km), SUM(energy_kwh)
+        FROM v_trips WHERE {where}
+        GROUP BY bucket ORDER BY bucket
+        """,
+        params,
+    ).fetchall()
+    return _consumption_rows(rows)
+
+
+def trips_by_weekday_hour(
+    db: sqlite3.Connection, vehicle_id: int, prefix: str | None,
+) -> list[dict]:
+    """Trip starts per local weekday (0 = Monday) and hour."""
+
+    where, params = _trip_where(vehicle_id, prefix)
+    rows = db.execute(
+        f"""
+        SELECT (CAST(strftime('%w', substr(start_time, 1, 19)) AS INTEGER) + 6) % 7,
+            CAST(substr(start_time, 12, 2) AS INTEGER),
+            COUNT(*), SUM(distance_km)
+        FROM v_trips WHERE {where}
+        GROUP BY 1, 2 ORDER BY 1, 2
+        """,
+        params,
+    ).fetchall()
+    return [
+        {"weekday": weekday, "hour": hour, "trip_count": int(count),
+         "distance_km": round(float(distance or 0), 1)}
+        for weekday, hour, count, distance in rows
+    ]
+
+
+def climate_coverage(db: sqlite3.Connection, vehicle_id: int, prefix: str | None) -> dict:
+    """How many driven trips of a period have an outside temperature."""
+
+    where, params = _trip_where(vehicle_id, prefix)
+    row = db.execute(
+        f"""
+        SELECT COUNT(*),
+            SUM(CASE WHEN COALESCE(avg_outside_temp_c, start_outside_temp_c) IS NOT NULL
+                THEN 1 ELSE 0 END)
+        FROM v_trips WHERE {where}
+        """,
+        params,
+    ).fetchone()
+    return {"trip_count": int(row[0] or 0), "with_temperature": int(row[1] or 0)}
+
+
 def _charge_where(vehicle_id: int, prefix: str | None) -> tuple[str, list]:
     where = "vehicle_id = ? AND include_in_statistics"
     params: list = [int(vehicle_id)]
