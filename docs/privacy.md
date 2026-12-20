@@ -136,7 +136,16 @@ The option "Outside temperature and elevation from Open-Meteo" is off by default
 
 No vehicle identifier, route or account data is sent. The values are stored with the trip (outside temperature, elevation and their change between start and end).
 
-Elevation data: Copernicus DEM GLO-90 via Open-Meteo. Weather data by Open-Meteo.com (CC BY 4.0).
+## Filling in older trips
+
+The service `ford_triplog.backfill_trip_climate` runs only when you call it. It looks up the same values for trips recorded before this feature existed:
+
+- outside temperature from the Open-Meteo historical weather archive (`archive-api.open-meteo.com`): start and end position rounded to 2 decimals (about 1 km) and the date range of the trips at that position
+- terrain elevation (`api.open-meteo.com/v1/elevation`): start and end position rounded to 3 decimals (about 100 m), up to 100 points per request
+
+No trip times are sent, only date ranges; no vehicle identifier, route or account data. Values that are already stored are not changed. The service works independently of the option above.
+
+Elevation data: Copernicus DEM GLO-90 via Open-Meteo. Weather data by Open-Meteo.com (CC BY 4.0), historical data based on ERA5 (Copernicus Climate Change Service).
 
 # Receipts and Exports
 
