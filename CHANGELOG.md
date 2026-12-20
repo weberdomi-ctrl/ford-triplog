@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (2027.1.0)
+
+### Added
+- Options → Manage trips: recalculate trip energy and consumption with a corrected battery capacity, or delete trips in a date range; both can be undone in the panel's change log (#134).
+
+### Removed
+- The Lovelace statistics dashboard template (`docs/examples/ford_triplog_statistics_dashboard.yaml`); the Statistics and Charging tabs of the Triplog panel replace it.
+
 ## 2.9.0-beta.4 (pre-release, build 29004)
 
 ### Added
@@ -11,7 +19,6 @@
 
 ### Changed
 - Statistics are calculated in SQLite views with indexes on the start time.
-
 See [2.9.0 Beta 4 release notes](docs/releases/2.9.0/BETA4_RELEASE_NOTES.md) and [Beta 3 release notes](docs/releases/2.9.0/BETA3_RELEASE_NOTES.md).
 
 ## 2.9.0-beta.2 (test build 29002)
