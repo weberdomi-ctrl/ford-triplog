@@ -933,7 +933,7 @@ async def async_charging_statistics(hass, connection, msg):
 
 _REPAIR_ACTIONS = (
     "update_trip", "copy_endpoint", "delete_trip",
-    "update_charge", "delete_charge", "merge_charges", "undo", "get_trip", "get_charge",
+    "update_charge", "delete_charge", "merge_charges", "undo", "get_trip", "get_charge", "rebuild_route",
 )
 
 
@@ -949,6 +949,7 @@ _REPAIR_ACTIONS = (
     vol.Optional("source"): vol.In(["previous", "next"]),
     vol.Optional("changes"): dict,
     vol.Optional("log_id"): vol.Coerce(int),
+    vol.Optional("entity_id"): vol.Match(r"^device_tracker\.[a-z0-9_]+$"),
 })
 @websocket_api.async_response
 async def async_repair(hass, connection, msg):
@@ -976,6 +977,9 @@ async def async_repair(hass, connection, msg):
             result = await repairs.async_merge_charges(msg["charge_id"], msg["other_id"])
         elif action == "get_trip":
             result = await repairs.async_get("trip", msg["trip_id"])
+            result["route_sources"] = repairs.route_sources()
+        elif action == "rebuild_route":
+            result = await repairs.async_rebuild_route(msg["trip_id"], msg.get("entity_id"))
         elif action == "get_charge":
             result = await repairs.async_get("charge", msg["charge_id"])
         else:
