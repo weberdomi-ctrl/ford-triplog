@@ -217,6 +217,7 @@ const STYLE = `
   .kpi small.down { color: var(--success-color, #43a047); }
   .statistics { display: grid; gap: 1rem; }
   .section-title { margin: .5rem 0 0; font-size: 1.05rem; }
+  .facts-list { list-style: none; margin: .4rem 0 0; padding: 0; font-size: .8rem; color: var(--tl-muted); }
   .card-title { display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; margin-bottom: .5rem; }
   .card-title h2 { margin: 0; }
   .segmented.small button { min-height: 28px; padding: .15rem .6rem; font-size: .8rem; }
@@ -931,10 +932,49 @@ class FordTriplogLogbook extends HTMLElement {
     }))));
     pair.append(temperature, distance);
 
+    const second = element("div", null, "insight-pair");
+    const elevation = element("div", null, "card stats-card");
+    elevation.append(element("h2", this.t("Consumption by elevation change", "Verbrauch nach Höhenunterschied")));
+    const bounds = insights.elevation_classes ?? [];
+    const signed = (value) => `${value > 0 ? "+" : value < 0 ? "−" : "±"}${Math.abs(value)}`;
+    const elevationLabel = (index) => index === 0 ? `< ${signed(bounds[0])} m`
+      : index >= bounds.length ? `> ${signed(bounds[bounds.length - 1])} m`
+        : `${signed(bounds[index - 1])}…${signed(bounds[index])}`;
+    if (insights.by_elevation?.length) {
+      elevation.append(this.categoryChart(insights.by_elevation.map((row) => ({ ...row, label: elevationLabel(row.bucket) }))));
+      elevation.append(element("p", this.t("Trips from 5 km; difference between start and end, not the climb on the way.",
+        "Fahrten ab 5 km; Differenz zwischen Start und Ziel, nicht die Steigung unterwegs."), "detail"));
+    } else {
+      elevation.append(element("p", this.t("No trips with start and end elevation yet.", "Noch keine Fahrten mit Start- und Zielhöhe."), "detail"));
+    }
+
+    const heating = element("div", null, "card stats-card");
+    const maxTemp = insights.preconditioning_max_temp_c ?? 10;
+    heating.append(element("h2", this.t(`Preconditioning below ${maxTemp} °C`, `Vorheizen unter ${maxTemp} °C`)));
+    const heatingNames = {
+      grid: this.t("On the grid", "Am Netz"),
+      battery: this.t("From the battery", "Aus dem Akku"),
+      none: this.t("Not preconditioned", "Nicht vorgeheizt"),
+    };
+    if (insights.preconditioning?.length) {
+      heating.append(this.categoryChart(insights.preconditioning.map((row) => ({ ...row, label: heatingNames[row.bucket] ?? row.bucket }))));
+      const facts = element("ul", null, "facts-list");
+      for (const row of insights.preconditioning) {
+        facts.append(element("li", [heatingNames[row.bucket] ?? row.bucket,
+          row.average_minutes != null ? this.t(`Ø ${row.average_minutes} min preconditioning`, `Ø ${row.average_minutes} min vorgeheizt`) : null,
+          row.average_temp_c != null ? `Ø ${this.number(row.average_temp_c, 1)} °C` : null].filter(Boolean).join(" · ")));
+      }
+      heating.append(facts);
+    } else {
+      heating.append(element("p", this.t("Recorded since version 2.9; cold trips will appear here over the winter.",
+        "Wird seit Version 2.9 erfasst; kalte Fahrten erscheinen hier über den Winter."), "detail"));
+    }
+    second.append(elevation, heating);
+
     const times = element("div", null, "card stats-card");
     times.append(element("h2", this.t("When you drive", "Wann gefahren wird")));
     times.append(this.heatmap(insights.by_weekday_hour ?? []));
-    return [heading, pair, times];
+    return [heading, pair, second, times];
   }
 
   // Bars of consumption per class; the label sits under the bar.
