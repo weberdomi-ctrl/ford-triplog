@@ -189,3 +189,17 @@ async def test_charge_repairs_merge_and_undo(hass, car) -> None:
 
 async def _address(state):
     return {"display_name": "Uznach"}
+
+
+async def test_repair_get_returns_stored_values(hass, car) -> None:
+    entry, runtime = await setup_vehicle(hass, car)
+    storage = runtime["coordinator"].storage
+    trip = _trip("20261218T070000", "2026-12-18T07:00:00+01:00", "2026-12-18T07:30:00+01:00",
+                 (1000.0, 1020.0), (80, 76), HOME, UZNACH)
+    assert await storage.save_trip(dict(trip))
+    found = await _repair(hass, entry, action="get_trip", trip_id=trip["trip_id"])
+    assert found.error is None, found.error
+    assert found.result["data"]["end_odometer"] == 1020.0
+    assert found.result["data"]["start_outside_temp_c"] == 4.0
+    missing = await _repair(hass, entry, action="get_charge", charge_id="nope")
+    assert missing.error[0] == "not_found"

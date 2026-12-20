@@ -933,7 +933,7 @@ async def async_charging_statistics(hass, connection, msg):
 
 _REPAIR_ACTIONS = (
     "update_trip", "copy_endpoint", "delete_trip",
-    "update_charge", "delete_charge", "merge_charges", "undo",
+    "update_charge", "delete_charge", "merge_charges", "undo", "get_trip", "get_charge",
 )
 
 
@@ -974,6 +974,10 @@ async def async_repair(hass, connection, msg):
             result = await repairs.async_delete_charge(msg["charge_id"])
         elif action == "merge_charges":
             result = await repairs.async_merge_charges(msg["charge_id"], msg["other_id"])
+        elif action == "get_trip":
+            result = await repairs.async_get("trip", msg["trip_id"])
+        elif action == "get_charge":
+            result = await repairs.async_get("charge", msg["charge_id"])
         else:
             result = await repairs.async_undo(msg["log_id"])
     except KeyError as error:

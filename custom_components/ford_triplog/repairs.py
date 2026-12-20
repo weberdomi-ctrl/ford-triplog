@@ -508,6 +508,14 @@ class TripRepairs:
         _LOGGER.info("Charge %s merged into %s", other_id, charge_id)
         return {"log_id": log_id, "charge": merged}
 
+    async def async_get(self, kind: str, item_id: str) -> dict[str, Any]:
+        """Stored values of one trip or charge, for the repair form."""
+        snapshot = snapshot_trip if kind == "trip" else snapshot_charge
+        item = await self._run(snapshot, self.vehicle_id, item_id)
+        if item is None:
+            raise RepairError("not_found", f"{kind.capitalize()} not found")
+        return {"kind": kind, "id": item_id, "data": {**item["data"], **(item.get("climate") or {})}}
+
     # --- log and undo -------------------------------------------------------
 
     async def async_log(self, limit: int = 50) -> list[dict[str, Any]]:
