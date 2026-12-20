@@ -271,3 +271,27 @@ async def test_rebuild_route_from_recorder(hass, car, monkeypatch) -> None:
     undone = await _repair(hass, entry, action="undo", log_id=rebuilt.result["log_id"])
     assert undone.error is None, undone.error
     assert _stored(storage.database.db_path, "routes", "trip_id", trip["trip_id"]) is None
+
+
+async def test_saving_repairs_text_addresses(hass, car) -> None:
+    entry, runtime = await setup_vehicle(hass, car)
+    storage = runtime["coordinator"].storage
+
+    async def _geocode(state):
+        return {"display": "Bahnhofplatz, 8640 Rapperswil", "city": "Rapperswil"}
+
+    runtime["coordinator"]._get_address = _geocode
+    trip = _trip("20261219T115400", "2026-12-19T11:54:00+01:00", "2026-12-19T12:01:00+01:00",
+                 (1000.0, 1003.0), (66, 66), UZNACH, HOME)
+    # Written back as text by hand-made SQL.
+    trip["end_address"] = '{"display":"74, 8863 {"display":"74'
+    assert await storage.save_trip(dict(trip))
+
+    saved = await _repair(hass, entry, action="update_trip", trip_id=trip["trip_id"], changes={})
+    assert saved.error is None, saved.error
+    data = _stored(storage.database.db_path, "trips", "trip_id", trip["trip_id"])
+    assert data["end_address"] == {"display": "Bahnhofplatz, 8640 Rapperswil", "city": "Rapperswil"}
+    assert data["start_address"] == {"display_name": "Start"}
+
+    unchanged = await _repair(hass, entry, action="update_trip", trip_id=trip["trip_id"], changes={})
+    assert unchanged.result["log_id"] is None
