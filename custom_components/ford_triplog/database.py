@@ -2636,6 +2636,14 @@ class FordTriplogDatabase:
                             db, self.vehicle_id, prefix
                         ),
                         "distance_classes": list(statistics_views.DISTANCE_CLASSES),
+                        "by_elevation": statistics_views.consumption_by_elevation(
+                            db, self.vehicle_id, prefix
+                        ),
+                        "elevation_classes": list(statistics_views.ELEVATION_CLASSES),
+                        "preconditioning": statistics_views.preconditioning_comparison(
+                            db, self.vehicle_id, prefix
+                        ),
+                        "preconditioning_max_temp_c": statistics_views.PRECONDITIONING_MAX_TEMP_C,
                     },
                     "first_day": first,
                     "last_day": last,

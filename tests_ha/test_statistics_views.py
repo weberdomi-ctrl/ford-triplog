@@ -190,3 +190,51 @@ async def test_insights(hass, car) -> None:
         (0, 7): 2, (5, 14): 1, (6, 9): 1,
     }
     assert coverage == {"trip_count": 4, "with_temperature": 3}
+
+
+async def test_elevation_and_preconditioning_insights(hass, car) -> None:
+    from custom_components.ford_triplog import statistics_views
+
+    _entry, runtime = await setup_vehicle(hass, car)
+    storage = runtime["coordinator"].storage
+    trips = [
+        # Up 450 m, cold, preconditioned on the grid for 20 min.
+        _trip("20261205T080000", "2026-12-05T08:00:00+01:00", 40.0, 2400, 80, 68, 9.2,
+              start_elevation_m=420, end_elevation_m=870, elevation_change_m=450,
+              start_outside_temp_c=1.0, preconditioned=True, preconditioning_minutes=20,
+              preconditioning_on_grid=True),
+        # Down 450 m, cold, not preconditioned.
+        _trip("20261205T170000", "2026-12-05T17:00:00+01:00", 40.0, 2400, 68, 62, 4.6,
+              start_elevation_m=870, end_elevation_m=420, elevation_change_m=-450,
+              start_outside_temp_c=-1.0, preconditioned=False),
+        # Flat, cold, preconditioned from the battery.
+        _trip("20261206T080000", "2026-12-06T08:00:00+01:00", 12.0, 900, 62, 59, 2.4,
+              start_elevation_m=420, end_elevation_m=430, elevation_change_m=10,
+              start_outside_temp_c=3.0, preconditioned=True, preconditioning_minutes=8,
+              preconditioning_on_grid=False),
+        # Too short for both, and warm.
+        _trip("20261207T080000", "2026-12-07T08:00:00+01:00", 2.0, 300, 59, 58, 0.5,
+              start_elevation_m=420, end_elevation_m=470, elevation_change_m=50,
+              start_outside_temp_c=12.0, preconditioned=True, preconditioning_minutes=5,
+              preconditioning_on_grid=True),
+        # Warm, long: not in the preconditioning comparison.
+        _trip("20261208T080000", "2026-12-08T08:00:00+01:00", 30.0, 1800, 58, 52, 4.0,
+              start_outside_temp_c=14.0, preconditioned=False),
+    ]
+    for trip in trips:
+        assert await storage.save_trip(dict(trip))
+    with sqlite3.connect(storage.database.db_path) as db:
+        vid = storage.database.vehicle_id
+        elevation = {row["bucket"]: row for row in statistics_views.consumption_by_elevation(db, vid, None)}
+        heating = {row["bucket"]: row for row in statistics_views.preconditioning_comparison(db, vid, "2026-12")}
+
+    # Classes: < -300, -300…-100, -100…-30, -30…30, 30…100, 100…300, > 300 m.
+    assert set(elevation) == {0, 3, 6}
+    assert elevation[6]["consumption_kwh_100km"] == 23.0
+    assert elevation[0]["consumption_kwh_100km"] == 11.5
+    assert set(heating) == {"grid", "battery", "none"}
+    assert heating["grid"]["trip_count"] == 1
+    assert heating["grid"]["average_minutes"] == 20
+    assert heating["battery"]["average_minutes"] == 8
+    assert heating["none"]["average_minutes"] is None
+    assert heating["none"]["average_temp_c"] == -1.0

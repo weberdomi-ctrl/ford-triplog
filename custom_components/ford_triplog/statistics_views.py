@@ -568,6 +568,82 @@ def consumption_by_distance(
     return _consumption_rows(rows)
 
 
+# Net elevation change classes (upper bounds in m) and the minimum trip
+# length, so a car park ramp does not count as a mountain pass.
+ELEVATION_CLASSES = (-300, -100, -30, 30, 100, 300)
+ELEVATION_MIN_TRIP_KM = 5
+
+
+def consumption_by_elevation(
+    db: sqlite3.Connection, vehicle_id: int, prefix: str | None,
+) -> list[dict]:
+    """Consumption per net elevation change between start and end.
+
+    ``bucket`` is the class index: 0 = more than 300 m down, last = more
+    than 300 m up (bounds in ``ELEVATION_CLASSES``).
+    """
+
+    where, params = _trip_where(vehicle_id, prefix)
+    where += " AND distance_km >= ? AND elevation_change_m IS NOT NULL"
+    params.append(ELEVATION_MIN_TRIP_KM)
+    cases = " ".join(
+        f"WHEN elevation_change_m < {limit} THEN {index}"
+        for index, limit in enumerate(ELEVATION_CLASSES)
+    )
+    rows = db.execute(
+        f"""
+        SELECT CASE {cases} ELSE {len(ELEVATION_CLASSES)} END AS bucket,
+            COUNT(*), SUM(distance_km), SUM(energy_kwh)
+        FROM v_trips WHERE {where}
+        GROUP BY bucket ORDER BY bucket
+        """,
+        params,
+    ).fetchall()
+    return _consumption_rows(rows)
+
+
+# Preconditioning matters in the cold; short trips would dominate otherwise.
+PRECONDITIONING_MAX_TEMP_C = 10
+PRECONDITIONING_MIN_TRIP_KM = 5
+
+
+def preconditioning_comparison(
+    db: sqlite3.Connection, vehicle_id: int, prefix: str | None,
+) -> list[dict]:
+    """Cold trips preconditioned on the grid, from the battery or not at all.
+
+    Only trips with a recorded preconditioning state (since 2.9) count.
+    """
+
+    where, params = _trip_where(vehicle_id, prefix)
+    temperature = "COALESCE(start_outside_temp_c, avg_outside_temp_c)"
+    where += (
+        f" AND preconditioned IS NOT NULL AND {temperature} < ?"
+        " AND distance_km >= ?"
+    )
+    params += [PRECONDITIONING_MAX_TEMP_C, PRECONDITIONING_MIN_TRIP_KM]
+    rows = db.execute(
+        f"""
+        SELECT CASE
+                WHEN NOT preconditioned THEN 'none'
+                WHEN preconditioning_on_grid THEN 'grid'
+                ELSE 'battery' END AS bucket,
+            COUNT(*), SUM(distance_km), SUM(energy_kwh),
+            AVG(CASE WHEN preconditioned THEN preconditioning_minutes END),
+            AVG({temperature})
+        FROM v_trips WHERE {where}
+        GROUP BY bucket
+        ORDER BY CASE bucket WHEN 'grid' THEN 0 WHEN 'battery' THEN 1 ELSE 2 END
+        """,
+        params,
+    ).fetchall()
+    result = _consumption_rows([row[:4] for row in rows])
+    for item, row in zip(result, rows):
+        item["average_minutes"] = round(row[4], 0) if row[4] is not None else None
+        item["average_temp_c"] = round(row[5], 1) if row[5] is not None else None
+    return result
+
+
 def trips_by_weekday_hour(
     db: sqlite3.Connection, vehicle_id: int, prefix: str | None,
 ) -> list[dict]:
