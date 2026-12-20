@@ -6,7 +6,7 @@
 - Options → Manage trips: recalculate trip energy and consumption with a corrected battery capacity, or delete trips in a date range; both can be undone in the panel's change log (#134).
 
 ### Removed
-- The Lovelace statistics dashboard template (`docs/examples/ford_triplog_statistics_dashboard.yaml`); the Statistics and Charging tabs of the Triplog panel replace it.
+- The dashboard examples and templates in `docs/examples/` (statistics dashboard, starter dashboard, card examples); the Triplog panel replaces them. The sensors stay available for own dashboards.
 
 ## 2.9.0-beta.4 (pre-release, build 29004)
 

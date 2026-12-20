@@ -624,64 +624,18 @@ stop to enter its title, category, location, note or cost.
 The map loads the MapLibre library from jsDelivr and map tiles from
 OpenFreeMap (or swisstopo for aerial imagery). See [Privacy](docs/privacy.md).
 
-## Dashboard Examples
+## Dashboards
 
-Statistics, charging statistics and costs are shown in the **Statistics** and
-**Charging** tabs of the Triplog panel; no dashboard needs to be set up for
-them. The Lovelace statistics dashboard template from 2.8 has been removed.
+Ford Triplog ships the **Triplog panel** in the sidebar: day timeline, journey
+map, statistics, charging statistics and costs. No dashboard needs to be set
+up.
 
-For your own dashboards, card examples for the Ford Triplog sensors are
-available in:
-
-`docs/examples/`
-
-### Card examples
-
-- Vehicle overview
-- Last Trip
-- Last Charge
-- Last Journey
-- Journey timeline
-- Last Route map
-- History date selection
-- Journey History
-- Route History map
-- Charging History
-- Charging receipt History
-- Pause receipt History
-- Charging cost overview
-- Vehicle TCO / cost overview
-- Vehicle details and warranty
-- Journey energy balance
-- Top Departures & Destinations
-- Top Routes
-
-### OpenStreetMap / Leaflet route map
-
-A simple Google-free option is the HACS **ha-map-card** (`custom:map-card`). Ford Triplog exposes map-ready GeoJSON directly on the Last Route and Route History sensors.
-
-Example for Last Route:
-
-```yaml
-type: custom:map-card
-card_size: 10
-entities:
-  - entity: sensor.your_ford_triplog_last_route
-    geojson:
-      attribute: geojson
-      hide_marker: true
-      color: "#ff0000"
-      weight: 6
-      opacity: 1
-```
-
-The route sensor's normal `latitude` / `longitude` attributes point to the first coordinate of the displayed route, so map cards that use the entity position open at the route start. The previous geometric centre remains available as `center_latitude` / `center_longitude`; explicit `start_*` and `end_*` coordinates are also exposed.
-
-The existing **Google Map Card** + **Config Template Card** example remains an alternative for users who prefer that setup.
-
-The Route History map can be hidden automatically when the selected day contains no route data.
-
-Simply copy the example configuration into Home Assistant and adjust the entity IDs to match your installation.
+The Ford Triplog sensors stay available for your own dashboards and
+automations; their attributes are described in [Sensors](docs/sensors.md).
+The Last Route and Route History sensors expose map-ready GeoJSON in the
+`geojson` attribute, and their `latitude` / `longitude` point to the route
+start. The dashboard examples and templates from earlier versions have been
+removed.
 
 ------------------------------------------------------------------------
 
