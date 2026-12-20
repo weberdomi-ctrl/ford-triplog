@@ -83,6 +83,17 @@ def _zone_name(hass: HomeAssistant, latitude, longitude) -> str | None:
     zone_state = async_active_zone(hass, lat, lon)
     return zone_state.name if zone_state is not None else None
 
+def _in_home_zone(hass: HomeAssistant, latitude, longitude) -> bool:
+    """Whether a point lies in Home Assistant's home zone (zone.home)."""
+    try:
+        lat = float(latitude)
+        lon = float(longitude)
+    except (TypeError, ValueError):
+        return False
+    zone_state = async_active_zone(hass, lat, lon)
+    return zone_state is not None and zone_state.entity_id == "zone.home"
+
+
 def _iso(value) -> str | None:
     parsed = _timestamp(value)
     return parsed.isoformat() if parsed else None
@@ -764,6 +775,161 @@ async def async_statistics(hass, connection, msg):
     connection.send_result(msg["id"], result)
 
 
+def _charge_place_label(hass: HomeAssistant, charge: dict) -> str:
+    """Zone name, else charging site, else town, else the last address part."""
+    zone = _zone_name(hass, charge.get("latitude"), charge.get("longitude"))
+    if zone:
+        return zone
+    for key in ("site_name", "city"):
+        if charge.get(key):
+            return str(charge[key])
+    parts = [part.strip() for part in str(charge.get("address") or "").split(",") if part.strip()]
+    return parts[-1] if parts else "?"
+
+
+def _charging_lists(hass: HomeAssistant, data: dict) -> dict:
+    """Places, providers, largest and fastest charges of a period."""
+    from .charging_duration import charging_duration_seconds
+
+    charges = data.pop("charges")
+    place_names = {"home": "@home", "work": "@work"}
+    for charge in charges:
+        charge["place_label"] = _charge_place_label(hass, charge)
+        duration = charging_duration_seconds(charge)
+        charge["duration_seconds"] = duration
+        energy = charge.get("energy_kwh")
+        charge["average_kw"] = charge.get("power_average_kw") or (
+            round(energy * 3600 / duration, 1) if energy and duration and duration >= 300 else None
+        )
+
+    def summary(charge):
+        return {
+            "charge_id": charge["charge_id"],
+            "start_time": charge["start_time"],
+            "place": charge["place_label"],
+            "provider": charge.get("provider"),
+            "is_dc": bool(charge.get("is_dc")),
+            "energy_kwh": charge.get("energy_kwh"),
+            "start_soc": charge.get("start_soc"),
+            "end_soc": charge.get("end_soc"),
+            "duration_seconds": charge.get("duration_seconds"),
+            "average_kw": charge.get("average_kw"),
+            "peak_kw": charge.get("power_peak_kw"),
+            "cost": charge.get("cost_total"),
+            "currency": charge.get("currency"),
+        }
+
+    def group(key_function):
+        groups: dict[str, dict] = {}
+        for charge in charges:
+            key = key_function(charge)
+            item = groups.setdefault(key, {
+                "name": key, "count": 0, "energy_kwh": 0.0, "cost": None,
+                "_priced_kwh": 0.0, "_power": [], "peak_kw": None,
+                "currency": charge.get("currency"),
+            })
+            item["count"] += 1
+            item["energy_kwh"] += charge.get("energy_kwh") or 0.0
+            if charge.get("cost_total") is not None:
+                item["cost"] = (item["cost"] or 0.0) + charge["cost_total"]
+                item["_priced_kwh"] += charge.get("billed_kwh") or charge.get("energy_kwh") or 0.0
+            if charge.get("average_kw"):
+                item["_power"].append(charge["average_kw"])
+            if charge.get("power_peak_kw") is not None:
+                item["peak_kw"] = max(item["peak_kw"] or 0, charge["power_peak_kw"])
+        result = []
+        for item in groups.values():
+            priced = item.pop("_priced_kwh")
+            power = item.pop("_power")
+            item["energy_kwh"] = round(item["energy_kwh"], 1)
+            item["price_per_kwh"] = (
+                round(item["cost"] / priced, 4) if item["cost"] is not None and priced else None
+            )
+            item["cost"] = round(item["cost"], 2) if item["cost"] is not None else None
+            item["average_kw"] = round(sum(power) / len(power), 1) if power else None
+            result.append(item)
+        return sorted(result, key=lambda item: (item["count"], item["energy_kwh"]), reverse=True)[:8]
+
+    data["top_places"] = group(lambda charge: charge["place_label"])
+    # Own tariffs are «home» / «work» whatever site or operator is stored;
+    # without an operator the charging site name stands for the provider.
+    # Charges in the home zone without the home tariff (e.g. before the
+    # tariff was set up) are home charges too; without operator or site
+    # name the place stands for the provider.
+    data["top_providers"] = group(
+        lambda charge: place_names.get(charge.get("place"))
+        or ("@home" if _in_home_zone(hass, charge.get("latitude"), charge.get("longitude")) else None)
+        or charge.get("provider") or charge.get("site_name") or charge["place_label"]
+    )
+    data["largest_charges"] = [
+        summary(charge) for charge in sorted(
+            charges, key=lambda charge: charge.get("energy_kwh") or 0, reverse=True
+        )[:5]
+    ]
+    fast = [
+        charge for charge in charges
+        if charge.get("average_kw") and (charge.get("energy_kwh") or 0) >= 2
+    ]
+    data["fastest_charges"] = [
+        summary(charge) for charge in sorted(
+            fast, key=lambda charge: charge["average_kw"], reverse=True
+        )[:5]
+    ]
+    return data
+
+
+def _statistics_database(hass: HomeAssistant, connection, msg):
+    """Resolve the vehicle and its database for a statistics request."""
+    vehicles = _vehicles(hass)
+    entry_id = msg.get("entry_id")
+    if entry_id is not None and entry_id not in vehicles:
+        connection.send_error(msg["id"], "not_found", "Vehicle is unavailable")
+        return None
+    entry_id = entry_id or next(iter(vehicles), None)
+    period = msg.get("period", "month")
+    try:
+        if period not in ("month", "year", "all"):
+            raise ValueError(period)
+        prefix, previous = _period_prefix(period, msg.get("key"))
+    except (TypeError, ValueError):
+        connection.send_error(msg["id"], "invalid_format", "Invalid period")
+        return None
+    database = None
+    if entry_id:
+        coordinator = hass.data[DOMAIN][entry_id].get("coordinator")
+        database = getattr(getattr(coordinator, "storage", None), "database", None)
+    result = {
+        "vehicles": vehicles, "entry_id": entry_id, "period": period, "key": prefix,
+        "previous_key": previous,
+        "previous_until": _running_period_until(period, prefix, previous),
+        "currency": str(hass.config.currency or "CHF").upper(),
+    }
+    return result, database
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "ford_triplog/charging_statistics",
+    vol.Optional("entry_id"): str,
+    vol.Optional("period", default="month"): vol.In(["month", "year", "all"]),
+    vol.Optional("key"): str,
+})
+@websocket_api.async_response
+async def async_charging_statistics(hass, connection, msg):
+    """Charging statistics of one vehicle for a month, a year or overall."""
+    resolved = _statistics_database(hass, connection, msg)
+    if resolved is None:
+        return
+    result, database = resolved
+    if database is None or not hasattr(database, "load_charge_statistics"):
+        connection.send_result(msg["id"], result)
+        return
+    data = await database.load_charge_statistics(
+        result["period"], result["key"], result["previous_key"], result["previous_until"]
+    )
+    result.update(_charging_lists(hass, data))
+    connection.send_result(msg["id"], result)
+
+
 async def async_register_logbook(hass: HomeAssistant) -> None:
     """Register the shared sidebar once for all configured vehicles."""
     domain_data = hass.data[DOMAIN]
@@ -781,6 +947,7 @@ async def async_register_logbook(hass: HomeAssistant) -> None:
             websocket_api.async_register_command(hass, async_edit_charge)
             websocket_api.async_register_command(hass, async_charge_power)
             websocket_api.async_register_command(hass, async_statistics)
+            websocket_api.async_register_command(hass, async_charging_statistics)
             domain_data[_API_REGISTERED] = True
         if not domain_data.get("_logbook_panel_registered"):
             script_version = await hass.async_add_executor_job(
