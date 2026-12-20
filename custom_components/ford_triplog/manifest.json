@@ -1,7 +1,9 @@
 {
   "domain": "ford_triplog",
   "name": "Ford Triplog",
-  "after_dependencies": [],
+  "after_dependencies": [
+    "recorder"
+  ],
   "codeowners": [
     "@weberdomi-ctrl"
   ],
@@ -23,5 +25,5 @@
   "requirements": [
     "pypdf==5.9.0"
   ],
-  "version": "2.9.0-beta.3"
+  "version": "2.9.0-beta.4"
 }
