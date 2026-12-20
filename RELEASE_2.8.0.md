@@ -16,7 +16,7 @@ Ford Triplog 2.8.0 adds the **Triplog sidebar panel**, support for a **second ph
 - **European currencies for home tariffs (#113):** A **Default currency** in the general settings applies to new fixed, seasonal and dynamic home tariffs and can be overridden per tariff. Dynamic price sensors are accepted in `<CURRENCY>/kWh` for the configured currency, `€/kWh` and `£/kWh`, and in minor units: `ct/kWh` for EUR, `Rp/kWh` for CHF and `p/kWh` (also `pence/kWh`, `GBX/kWh`) for GBP.
 - **Receipt parser profiles:** **Settings → Parser profiles** lists custom profiles. Each can be viewed, edited as JSON rules, or deleted.
 - **Vehicle selection survives restarts:** The shared vehicle selector restores the previously selected vehicle after a restart, also when vehicles finish loading in a different order. A vehicle chosen after the restart always takes priority.
-- **Statistics dashboard template:** An optional Lovelace statistics dashboard is available in [`docs/examples/ford_triplog_statistics_dashboard.yaml`](docs/examples/ford_triplog_statistics_dashboard.yaml). See the README for installation.
+- **Statistics dashboard template:** An optional Lovelace statistics dashboard is available in [`docs/examples/ford_triplog_statistics_dashboard.yaml`](https://github.com/weberdomi-ctrl/ford-triplog/blob/2.8.0_Stable/docs/examples/ford_triplog_statistics_dashboard.yaml). Removed in 2027.1.0; the Triplog panel shows these statistics.
 
 ## Fixes
 
