@@ -83,6 +83,7 @@
           "vehicle_context": "Pojazd",
           "settings": "Ustawienia",
           "journey_management": "Zarządzaj podróżami",
+          "trip_management": "Zarządzaj przejazdami",
           "route_management": "Konserwacja tras",
           "pause_management": "Zarządzaj postojami",
           "charge_management": "Zarządzaj sesjami ładowania",
@@ -103,6 +104,7 @@
           "vehicle_context": "Wybierz pojazd używany dla ustawień, konserwacji i eksportu danych pojazdu.",
           "settings": "Edytuj ustawienia przejazdów, ładowania, pojazdu i taryf.",
           "journey_management": "Aktualizuj, przeliczaj lub usuwaj podróże.",
+          "trip_management": "Przelicz lub usuń zapisane przejazdy.",
           "route_management": "Ponownie dopasuj zapisane trasy przez OSRM bez zmiany surowych punktów GPS.",
           "pause_management": "Uzupełniaj postoje o tytuł, kategorię, miejsce, notatkę i koszty.",
           "charge_management": "Zarządzaj sesjami ładowania, kosztami i powiązanymi paragonami.",
@@ -1613,6 +1615,43 @@
         },
         "description": "Cyfrowe pliki PDF są odczytywane bezpośrednio. Zeskanowane pliki PDF i obrazy korzystają ze skonfigurowanej usługi OCR. Odczytane wartości są tylko propozycjami i trzeba je sprawdzić w następnym kroku.",
         "title": "Odczytaj paragon wydatku"
+      },
+      "trip_management": {
+        "title": "Zarządzaj przejazdami",
+        "description": "Co chcesz zrobić z zapisanymi przejazdami?",
+        "menu_options": {
+          "trip_recalculate": "Przelicz przejazdy",
+          "trip_delete": "Usuń przejazdy",
+          "init": "Powrót do menu głównego"
+        },
+        "menu_option_descriptions": {
+          "trip_recalculate": "Przelicz energię i zużycie dla podanej pojemności baterii.",
+          "trip_delete": "Usuń przejazdy z wybranego okresu.",
+          "init": "Powrót do przeglądu Ford Triplog."
+        }
+      },
+      "trip_recalculate": {
+        "title": "Przelicz przejazdy",
+        "description": "Przelicza energię i zużycie na podstawie poziomu baterii każdego przejazdu z podaną poniżej pojemnością baterii, np. po jej poprawieniu. Bez dat przeliczane są wszystkie przejazdy. Przejazdy bez poziomu baterii pozostają bez zmian. Zmianę można cofnąć w dzienniku zmian panelu Triplog.",
+        "data": {
+          "start_date": "Data początkowa",
+          "end_date": "Data końcowa",
+          "battery_capacity_kwh": "Pojemność baterii",
+          "confirm": "Potwierdź działanie"
+        }
+      },
+      "trip_delete": {
+        "title": "Usuń przejazdy",
+        "description": "Usuwa wszystkie przejazdy rozpoczęte w wybranym okresie, wraz z trasami i danymi klimatycznymi. Podróże i statystyki są odbudowywane. Przejazdy można przywrócić w dzienniku zmian panelu Triplog.",
+        "data": {
+          "start_date": "Data początkowa",
+          "end_date": "Data końcowa",
+          "confirm": "Potwierdź działanie"
+        }
+      },
+      "trip_result": {
+        "title": "Operacja na przejazdach zakończona",
+        "description": "Zmienione przejazdy: {trips}\n\nOkres: {start_date} do {end_date}\n\nZmianę można cofnąć w dzienniku zmian panelu Triplog."
       }
     },
     "error": {
@@ -1710,7 +1749,11 @@
       "invalid_parser_profile": "Invalid profile. Check its ID, matching rules and regular expressions.",
       "parser_profile_write_failed": "The change could not be saved.",
       "expense_vehicle_mismatch_unconfirmed": "Rejestracja na paragonie nie pasuje do wybranego pojazdu. Sprawdź przypisanie i potwierdź je wyraźnie.",
-      "invalid_tariff": "Nieprawidłowy lub nakładający się okres taryfowy"
+      "invalid_tariff": "Nieprawidłowy lub nakładający się okres taryfowy",
+      "trip_confirmation_required": "Potwierdź działanie.",
+      "trip_range_required": "Wybierz datę początkową i końcową.",
+      "trip_invalid_range": "Data końcowa jest wcześniejsza niż początkowa.",
+      "trip_operation_failed": "Nie udało się zmienić przejazdów. Szczegóły w logu."
     },
     "abort": {
       "no_insurance_entries": "Brak wpisów ubezpieczenia.",

@@ -498,6 +498,7 @@ Ford Triplog includes guarded maintenance functions for stored history.
 - Short historical Trip/charging overlaps can be reconciled during maintenance when their locations match
 - Stored GPS routes can be rebuilt through the configured OSRM server
 - Single trips and charges can be repaired in the Triplog panel, with a change log and undo
+- **Manage trips** in the options recalculates energy and consumption with a corrected battery capacity, or deletes trips in a date range; both can be undone in the panel's change log
 - Route maintenance can rebuild the latest route, raw/failed routes or all routes
 - Raw GPS points are preserved when matched route geometry is rebuilt
 

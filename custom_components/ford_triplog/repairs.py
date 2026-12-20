@@ -20,6 +20,7 @@ import sqlite3
 from datetime import date
 from typing import Any
 
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from . import route_repair, trip_climate_storage
@@ -43,7 +44,7 @@ CHARGE_FIELDS = {
 ENDPOINT_KEYS = ("latitude", "longitude", "address")
 
 
-class RepairError(Exception):
+class RepairError(HomeAssistantError):
     """A repair that cannot be done; ``code`` is shown in the panel."""
 
     def __init__(self, code: str, message: str) -> None:
@@ -84,13 +85,18 @@ def _row(db: sqlite3.Connection, table: str, key: str, vehicle_id: int, item_id:
     return json.loads(row[0]) if row else None
 
 
-def snapshot_trip(db: sqlite3.Connection, vehicle_id: int, trip_id: str) -> dict | None:
+def snapshot_trip(
+    db: sqlite3.Connection, vehicle_id: int, trip_id: str, *, with_route: bool = True,
+) -> dict | None:
     data = _row(db, "trips", "trip_id", vehicle_id, trip_id)
     if data is None:
         return None
     climate = trip_climate_storage.load(db, vehicle_id, [trip_id]).get(trip_id)
-    route = _row(db, "routes", "trip_id", vehicle_id, trip_id)
-    return {"kind": "trip", "id": trip_id, "data": data, "climate": climate, "route": route}
+    item = {"kind": "trip", "id": trip_id, "data": data, "climate": climate}
+    if with_route:
+        # Recalculations leave the route alone and keep it out of the log.
+        item["route"] = _row(db, "routes", "trip_id", vehicle_id, trip_id)
+    return item
 
 
 def snapshot_charge(db: sqlite3.Connection, vehicle_id: int, charge_id: str) -> dict | None:
@@ -112,6 +118,8 @@ def _restore(db: sqlite3.Connection, vehicle_id: int, item: dict) -> None:
             (vehicle_id, trip_id, json.dumps(item["data"], ensure_ascii=False)),
         )
         trip_climate_storage.write(db, vehicle_id, trip_id, item.get("climate") or {})
+        if "route" not in item:
+            return
         if item.get("route") is not None:
             db.execute(
                 "INSERT OR REPLACE INTO routes (vehicle_id, trip_id, data) VALUES (?, ?, ?)",
@@ -386,6 +394,92 @@ class TripRepairs:
             "candidates": built["candidates"],
         }
 
+    # --- maintenance over a date range --------------------------------------
+
+    def _trip_ids(self, db: sqlite3.Connection, start: date | None, end: date | None) -> list[str]:
+        """Trips whose local start day lies in the range (both ends optional)."""
+        rows = db.execute(
+            "SELECT trip_id, json_extract(data, '$.start_time') FROM trips WHERE vehicle_id = ? "
+            "ORDER BY json_extract(data, '$.start_time')",
+            (self.vehicle_id,),
+        ).fetchall()
+        result = []
+        for trip_id, start_time in rows:
+            day = _day(start_time)
+            if day is None or (start and day < start) or (end and day > end):
+                continue
+            result.append(trip_id)
+        return result
+
+    @staticmethod
+    def _range_label(start: date | None, end: date | None) -> str:
+        return f"{start.isoformat() if start else '…'} – {end.isoformat() if end else '…'}"
+
+    async def async_recalculate_trips(
+        self, start: date | None, end: date | None, capacity_kwh: float,
+    ) -> dict[str, Any]:
+        """Recalculate energy and consumption with another battery capacity."""
+        if not capacity_kwh or capacity_kwh <= 0:
+            raise RepairError("invalid_value", "The battery capacity must be greater than 0")
+
+        def _read(db):
+            return [snapshot_trip(db, self.vehicle_id, trip_id, with_route=False)
+                    for trip_id in self._trip_ids(db, start, end)]
+
+        before = [item for item in await self._run(_read) if item is not None]
+        changed: list[dict] = []
+        for item in before:
+            data = {**item["data"], **(item.get("climate") or {})}
+            if data.get("start_soc") is None or data.get("end_soc") is None:
+                continue
+            data["battery_capacity_kwh"] = float(capacity_kwh)
+            changed.append(self._recalculate_trip(data))
+        if not changed:
+            return {"log_id": None, "trips": 0, "days": []}
+        ids = {data["trip_id"] for data in changed}
+        before = [item for item in before if item["id"] in ids]
+        label = self._range_label(start, end)
+
+        def _apply(db):
+            for data in changed:
+                _write_trip(db, self.vehicle_id, data)
+            after = [snapshot_trip(db, self.vehicle_id, trip_id, with_route=False) for trip_id in ids]
+            return _log(db, self.vehicle_id, "trip", label, "recalculate",
+                        f"{len(changed)} trips, {capacity_kwh:g} kWh", before, after)
+
+        log_id = await self._run(_apply)
+        days = {_day(item["data"].get("start_time")) for item in before}
+        await self._refresh(days)
+        _LOGGER.info("Recalculated %s trips (%s) with %s kWh", len(changed), label, capacity_kwh)
+        return {"log_id": log_id, "trips": len(changed), "days": sorted(day.isoformat() for day in days if day)}
+
+    async def async_delete_trips(self, start: date | None, end: date | None) -> dict[str, Any]:
+        """Delete all trips in a date range; the change log can restore them."""
+        if start is None and end is None:
+            raise RepairError("invalid_value", "Choose a start or end date")
+
+        def _apply(db):
+            ids = self._trip_ids(db, start, end)
+            before = [snapshot_trip(db, self.vehicle_id, trip_id) for trip_id in ids]
+            before = [item for item in before if item is not None]
+            if not before:
+                return None, []
+            for item in before:
+                _delete_trip_rows(db, self.vehicle_id, item["id"])
+            after = [{"kind": "trip", "id": item["id"], "data": None, "climate": None, "route": None}
+                     for item in before]
+            log_id = _log(db, self.vehicle_id, "trip", self._range_label(start, end), "delete",
+                          f"{len(before)} trips", before, after)
+            return log_id, before
+
+        log_id, before = await self._run(_apply)
+        if not before:
+            return {"log_id": None, "trips": 0, "days": []}
+        days = {_day(item["data"].get("start_time")) for item in before}
+        await self._refresh(days)
+        _LOGGER.info("Deleted %s trips (%s) by maintenance", len(before), self._range_label(start, end))
+        return {"log_id": log_id, "trips": len(before), "days": sorted(day.isoformat() for day in days if day)}
+
     def route_sources(self) -> list[str]:
         return route_repair.tracker_entities(self.runtime)
 
@@ -597,9 +691,10 @@ class TripRepairs:
                 raise RepairError("already_undone", "This repair was already undone")
             before, after = json.loads(row[0]), json.loads(row[1] or "[]")
             for item in after:
-                current = (snapshot_trip if item["kind"] == "trip" else snapshot_charge)(
-                    db, self.vehicle_id, item["id"]
-                )
+                if item["kind"] == "trip":
+                    current = snapshot_trip(db, self.vehicle_id, item["id"], with_route="route" in item)
+                else:
+                    current = snapshot_charge(db, self.vehicle_id, item["id"])
                 if (current or {}).get("data") != item.get("data"):
                     raise RepairError("changed_since", f"{item['id']} was changed after this repair")
             for item in before:

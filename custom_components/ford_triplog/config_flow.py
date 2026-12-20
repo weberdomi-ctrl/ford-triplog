@@ -23,7 +23,7 @@ from .date_input import parse_user_date, normalize_user_date
 import logging
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -886,6 +886,7 @@ class FordTriplogOptionsFlow(OptionsFlow):
         self._selected_user_place: dict[str, Any] | None = None
         self._charging_site_translations: dict[str, str] | None = None
         self._journey_result: dict[str, str] = {}
+        self._trip_result: dict[str, str] = {}
         self._route_result: dict[str, str] = {}
         self._selected_charge_id: str | None = None
         self._charge_result: dict[str, str] = {}
@@ -1099,6 +1100,7 @@ class FordTriplogOptionsFlow(OptionsFlow):
                 "vehicle_context",
                 "settings",
                 "journey_management",
+                "trip_management",
                 "route_management",
                 "pause_management",
                 "charge_management",
@@ -5691,6 +5693,139 @@ class FordTriplogOptionsFlow(OptionsFlow):
             "affected_dates": ", ".join(affected_dates) or "—",
         }
 
+
+    def _get_trip_repairs(self):
+        """Repairs for the vehicle shown in the options (trip maintenance)."""
+        from .repairs import TripRepairs
+
+        runtime_data = self._get_context_runtime_data()
+        if runtime_data.get("coordinator") is None:
+            raise HomeAssistantError("Vehicle is not loaded")
+        return TripRepairs(self.hass, runtime_data)
+
+    @staticmethod
+    def _optional_date(value: Any):
+        if not value:
+            return None
+        return value if isinstance(value, date) else date.fromisoformat(str(value))
+
+    async def async_step_trip_management(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Show trip maintenance actions."""
+
+        return self.async_show_menu(
+            step_id="trip_management",
+            menu_options=["trip_recalculate", "trip_delete", "init"],
+        )
+
+    async def async_step_trip_recalculate(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Recalculate trip energy and consumption with a battery capacity."""
+
+        errors: dict[str, str] = {}
+        runtime_data = self._get_context_runtime_data()
+        coordinator = runtime_data.get("coordinator")
+        capacity = float(getattr(coordinator, "battery_capacity", 0) or 0) or None
+
+        if user_input is not None:
+            if not user_input.get("confirm"):
+                errors["base"] = "trip_confirmation_required"
+            else:
+                start = self._optional_date(user_input.get("start_date"))
+                end = self._optional_date(user_input.get("end_date"))
+                if start and end and end < start:
+                    errors["base"] = "trip_invalid_range"
+                else:
+                    try:
+                        result = await self._get_trip_repairs().async_recalculate_trips(
+                            start, end, float(user_input["battery_capacity_kwh"]),
+                        )
+                    except (HomeAssistantError, ValueError):
+                        errors["base"] = "trip_operation_failed"
+                    else:
+                        self._trip_result = self._format_trip_result(result, start, end)
+                        return await self.async_step_trip_result()
+
+        fields: dict[Any, Any] = {
+            vol.Optional("start_date"): selector.DateSelector(),
+            vol.Optional("end_date"): selector.DateSelector(),
+            vol.Required("battery_capacity_kwh", default=capacity or 77.0): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=1, max=250, step=0.1, unit_of_measurement="kWh",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required("confirm", default=False): selector.BooleanSelector(),
+        }
+        return self.async_show_form(
+            step_id="trip_recalculate",
+            data_schema=vol.Schema(fields),
+            errors=errors,
+        )
+
+    async def async_step_trip_delete(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Delete trips in a date range."""
+
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            start = self._optional_date(user_input.get("start_date"))
+            end = self._optional_date(user_input.get("end_date"))
+            if not user_input.get("confirm"):
+                errors["base"] = "trip_confirmation_required"
+            elif start is None or end is None:
+                errors["base"] = "trip_range_required"
+            elif end < start:
+                errors["base"] = "trip_invalid_range"
+            else:
+                try:
+                    result = await self._get_trip_repairs().async_delete_trips(start, end)
+                except (HomeAssistantError, ValueError):
+                    errors["base"] = "trip_operation_failed"
+                else:
+                    self._trip_result = self._format_trip_result(result, start, end)
+                    return await self.async_step_trip_result()
+
+        fields: dict[Any, Any] = {
+            vol.Required("start_date"): selector.DateSelector(),
+            vol.Required("end_date"): selector.DateSelector(),
+            vol.Required("confirm", default=False): selector.BooleanSelector(),
+        }
+        return self.async_show_form(
+            step_id="trip_delete",
+            data_schema=vol.Schema(fields),
+            errors=errors,
+        )
+
+    async def async_step_trip_result(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Show a trip maintenance result."""
+
+        if user_input is not None:
+            return await self.async_step_trip_management()
+
+        return self.async_show_form(
+            step_id="trip_result",
+            data_schema=vol.Schema({}),
+            description_placeholders=self._trip_result,
+        )
+
+    @staticmethod
+    def _format_trip_result(result: dict[str, Any], start, end) -> dict[str, str]:
+        return {
+            "trips": str(result.get("trips", 0)),
+            "start_date": start.isoformat() if start else "—",
+            "end_date": end.isoformat() if end else "—",
+        }
 
     async def async_step_route_management(
         self,
