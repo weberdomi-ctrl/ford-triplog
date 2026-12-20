@@ -271,6 +271,15 @@ const STYLE = `
   [role=alert] { color: var(--error-color); }
   p { margin: .4rem 0; }
   p:empty { display: none; }
+  .repair { margin-top: 10px; }
+  .repair fieldset { border: 1px solid var(--divider-color); border-radius: 8px; margin: 8px 0; padding: 8px 10px; display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .repair legend { font-weight: 600; padding: 0 4px; }
+  .repair .row-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+  .repair-map { grid-column: 1 / -1; height: 240px; border-radius: 8px; overflow: hidden; }
+  .repair .danger { color: var(--error-color, #db4437); }
+  .repair-log { margin-top: 16px; }
+  .repair-log li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--divider-color); }
+  .repair-log .undone { opacity: .55; text-decoration: line-through; }
 `;
 
 class FordTriplogLogbook extends HTMLElement {
@@ -384,7 +393,10 @@ class FordTriplogLogbook extends HTMLElement {
     const timelineColumn = element("section");
     timelineColumn.setAttribute("aria-label", this.t("Timeline", "Tagesablauf"));
     this.timeline = element("ol", null, "timeline");
-    timelineColumn.append(this.timeline);
+    this.repairLog = element("details", null, "repair-log");
+    this.repairLog.append(element("summary", this.t("Change log", "Änderungsprotokoll")));
+    this.repairLog.addEventListener("toggle", () => { if (this.repairLog.open) void this.loadRepairLog(); });
+    timelineColumn.append(this.timeline, this.repairLog);
     const mapColumn = element("aside", null, "map-column");
     this.mapCard = element("div", null, "map-card");
     mapColumn.append(this.mapCard);
@@ -1344,6 +1356,7 @@ class FordTriplogLogbook extends HTMLElement {
       this.status.textContent = "";
       this.assignTripColors(data.rows);
       this.renderSummary(data.rows);
+      this.dayRows = data.rows;
       this.renderTimeline(data.rows);
       this.renderMapCard(data);
       this.hasLive = data.rows.some((row) => row.live);
@@ -1507,6 +1520,11 @@ class FordTriplogLogbook extends HTMLElement {
     const edit = this.button(this.t("Costs and receipts", "Kosten und Belege"), () => this.editRow(row, body), "ghost");
     edit.prepend(icon("mdi:pencil-outline"));
     actions.append(edit);
+    if (row.charge_id && this.isAdmin()) {
+      const repair = this.button(this.t("Repair charge", "Ladung reparieren"), () => this.repairCharge(row, body), "ghost");
+      repair.prepend(icon("mdi:wrench-outline"));
+      actions.append(repair);
+    }
     body.append(actions);
     return body;
   }
@@ -1745,6 +1763,12 @@ class FordTriplogLogbook extends HTMLElement {
       if (value != null && value !== "") fields.append(element("dt", label), element("dd", value));
     }
     details.append(fields);
+    if (row.trip_id && this.isAdmin()) {
+      const body = element("div");
+      const repair = this.button(this.t("Repair trip", "Fahrt reparieren"), () => this.repairTrip(row, body), "ghost");
+      repair.prepend(icon("mdi:wrench-outline"));
+      details.append(repair, body);
+    }
     return details;
   }
 
@@ -2077,6 +2101,277 @@ class FordTriplogLogbook extends HTMLElement {
     if (!response.ok) throw new Error(this.t("Receipt upload failed.", "Beleg konnte nicht hochgeladen werden."));
     const { file_id } = await response.json();
     await this._hass.callWS({ type: "ford_triplog/logbook/attach_receipt", entry_id, charge_id, file_id });
+  }
+
+  isAdmin() {
+    return Boolean(this._hass?.user?.is_admin);
+  }
+
+  repairCall(payload) {
+    return this._hass.callWS({ type: "ford_triplog/repair", entry_id: this.vehicle.value, ...payload });
+  }
+
+  // ISO time with offset -> value of a datetime-local input (browser time).
+  localInput(value) {
+    if (!value) return "";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    const pad = (number) => String(number).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  // Only the fields the user changed go to the backend.
+  repairChanges(values, stored, names) {
+    const changes = {};
+    for (const name of names) {
+      if (!values.has(name)) continue;
+      const raw = String(values.get(name)).trim();
+      if (name.endsWith("_time")) {
+        if (raw && raw !== this.localInput(stored[name])) changes[name] = new Date(raw).toISOString();
+        continue;
+      }
+      const before = stored[name] == null ? "" : String(stored[name]);
+      if (raw === before) continue;
+      if (name === "notes" || name === "currency") changes[name] = raw || null;
+      else changes[name] = raw === "" ? null : Number(raw);
+    }
+    return changes;
+  }
+
+  repairFieldset(form, legend, fields, stored) {
+    const set = element("fieldset");
+    set.append(element("legend", legend));
+    for (const [name, label, type] of fields) {
+      const value = type === "datetime-local" ? this.localInput(stored[name]) : stored[name];
+      const input = field(set, name, label, type, value);
+      if (type === "number" && /latitude|longitude/.test(name)) input.min = "-180";
+      if (type === "number" && /latitude|longitude/.test(name)) input.step = "0.000001";
+    }
+    form.append(set);
+    return set;
+  }
+
+  // Small map with a draggable pin; moving it fills the coordinate fields.
+  async repairMap(set, prefix, stored) {
+    const lat = set.querySelector(`[name=${prefix}_latitude]`);
+    const lon = set.querySelector(`[name=${prefix}_longitude]`);
+    const container = element("div", null, "repair-map");
+    set.append(container);
+    try {
+      const library = await loadMapLibrary();
+      const center = [Number(stored[`${prefix}_longitude`] ?? this._hass.config.longitude),
+        Number(stored[`${prefix}_latitude`] ?? this._hass.config.latitude)];
+      const map = new library.Map({ container, style: this.basemapStyle(), center, zoom: 16, maxZoom: 19 });
+      map.addControl(new library.NavigationControl({ showCompass: false }), "top-left");
+      const marker = new library.Marker({ draggable: true }).setLngLat(center).addTo(map);
+      const place = (lngLat) => {
+        marker.setLngLat(lngLat);
+        lat.value = lngLat.lat.toFixed(6);
+        lon.value = lngLat.lng.toFixed(6);
+      };
+      marker.on("dragend", () => place(marker.getLngLat()));
+      map.on("click", (event) => place(event.lngLat));
+      new ResizeObserver(() => map.resize()).observe(container);
+    } catch (error) {
+      container.replaceWith(element("p", error.message ?? String(error)));
+    }
+  }
+
+  async repairLoad(container, payload) {
+    container.querySelector("form")?.remove();
+    const loading = element("p", this.t("Loading…", "Lade…"));
+    container.append(loading);
+    try {
+      return (await this.repairCall(payload)).data;
+    } catch (error) {
+      this.error.textContent = error.message ?? String(error);
+      return null;
+    } finally {
+      loading.remove();
+    }
+  }
+
+  async repairAction(confirmText, payload) {
+    if (confirmText && !window.confirm(confirmText)) return;
+    try {
+      await this.repairCall(payload);
+      await this.load();
+    } catch (error) {
+      this.error.textContent = error.message ?? String(error);
+    }
+  }
+
+  async repairTrip(row, container) {
+    const stored = await this.repairLoad(container, { action: "get_trip", trip_id: row.trip_id });
+    if (!stored) return;
+    const names = ["start_time", "end_time", "start_odometer", "end_odometer", "start_soc", "end_soc",
+      "start_latitude", "start_longitude", "end_latitude", "end_longitude", "notes"];
+    const { form, finish } = this.form(container, this.t("Repair trip", "Fahrt reparieren"), async (values) => {
+      const changes = this.repairChanges(values, stored, names);
+      if (Object.keys(changes).length) await this.repairCall({ action: "update_trip", trip_id: row.trip_id, changes });
+    });
+    form.classList.add("repair");
+    form.append(element("p", this.t(
+      "Distance, energy and consumption are recalculated. Every change can be undone in the change log.",
+      "Distanz, Energie und Verbrauch werden neu berechnet. Jede Änderung lässt sich im Änderungsprotokoll rückgängig machen.",
+    )));
+    this.repairFieldset(form, this.t("Time, odometer, battery", "Zeit, Kilometerstand, Batterie"), [
+      ["start_time", this.t("Start", "Start"), "datetime-local"],
+      ["end_time", this.t("End", "Ende"), "datetime-local"],
+      ["start_odometer", this.t("Odometer start (km)", "Km-Stand Start"), "number"],
+      ["end_odometer", this.t("Odometer end (km)", "Km-Stand Ziel"), "number"],
+      ["start_soc", this.t("SOC start (%)", "SOC Start (%)"), "number"],
+      ["end_soc", this.t("SOC end (%)", "SOC Ziel (%)"), "number"],
+    ], stored);
+    for (const [prefix, legend, source, copyLabel] of [
+      ["start", this.t("Start position", "Startort"), "previous", this.t("Take end of previous trip", "Ziel der vorherigen Fahrt übernehmen")],
+      ["end", this.t("End position", "Zielort"), "next", this.t("Take start of next trip", "Start der nächsten Fahrt übernehmen")],
+    ]) {
+      const set = this.repairFieldset(form, legend, [
+        [`${prefix}_latitude`, this.t("Latitude", "Breitengrad"), "number"],
+        [`${prefix}_longitude`, this.t("Longitude", "Längengrad"), "number"],
+      ], stored);
+      const address = stored[`${prefix}_address`];
+      if (address) set.append(element("p", typeof address === "string" ? address : (address.display ?? address.display_name ?? "")));
+      const rowActions = element("div", null, "row-actions");
+      rowActions.append(
+        this.button(copyLabel, () => this.repairAction(null, {
+          action: "copy_endpoint", trip_id: row.trip_id, endpoint: prefix, source,
+        })),
+        this.button(this.t("Set on map", "Auf Karte setzen"), (event) => {
+          event.target.disabled = true;
+          void this.repairMap(set, prefix, stored);
+        }),
+      );
+      set.append(rowActions);
+    }
+    field(form, "notes", this.t("Note", "Notiz"), "text", stored.notes).maxLength = 2000;
+    const remove = this.button(this.t("Delete trip", "Fahrt löschen"), () => this.repairAction(
+      this.t("Delete this trip? It can be restored from the change log.",
+        "Diese Fahrt löschen? Sie lässt sich im Änderungsprotokoll wiederherstellen."),
+      { action: "delete_trip", trip_id: row.trip_id },
+    ), "ghost danger");
+    finish();
+    form.querySelector(".actions")?.append(remove);
+  }
+
+  async repairCharge(row, container) {
+    const stored = await this.repairLoad(container, { action: "get_charge", charge_id: row.charge_id });
+    if (!stored) return;
+    const names = ["start_time", "end_time", "start_soc", "end_soc", "energy_added_kwh", "energy_billed_kwh",
+      "cost_total", "currency", "start_latitude", "start_longitude", "notes"];
+    const { form, finish } = this.form(container, this.t("Repair charge", "Ladung reparieren"), async (values) => {
+      const changes = this.repairChanges(values, stored, names);
+      if (changes.currency && !/^[A-Z]{3}$/.test(changes.currency.toUpperCase())) {
+        throw new Error(this.t("Enter a three-letter currency.", "Währung mit drei Buchstaben eingeben."));
+      }
+      if (changes.currency) changes.currency = changes.currency.toUpperCase();
+      if (Object.keys(changes).length) await this.repairCall({ action: "update_charge", charge_id: row.charge_id, changes });
+    });
+    form.classList.add("repair");
+    form.append(element("p", this.t(
+      "Losses and costs are recalculated. Every change can be undone in the change log.",
+      "Verluste und Kosten werden neu berechnet. Jede Änderung lässt sich im Änderungsprotokoll rückgängig machen.",
+    )));
+    this.repairFieldset(form, this.t("Time and battery", "Zeit und Batterie"), [
+      ["start_time", this.t("Start", "Start"), "datetime-local"],
+      ["end_time", this.t("End", "Ende"), "datetime-local"],
+      ["start_soc", this.t("SOC start (%)", "SOC Start (%)"), "number"],
+      ["end_soc", this.t("SOC end (%)", "SOC Ende (%)"), "number"],
+    ], stored);
+    this.repairFieldset(form, this.t("Energy and costs", "Energie und Kosten"), [
+      ["energy_added_kwh", this.t("Charged (kWh)", "Geladen (kWh)"), "number"],
+      ["energy_billed_kwh", this.t("Billed (kWh)", "Verrechnet (kWh)"), "number"],
+      ["cost_total", this.t("Total cost", "Gesamtkosten"), "number"],
+      ["currency", this.t("Currency", "Währung"), "text"],
+    ], stored);
+    const set = this.repairFieldset(form, this.t("Location", "Ort"), [
+      ["start_latitude", this.t("Latitude", "Breitengrad"), "number"],
+      ["start_longitude", this.t("Longitude", "Längengrad"), "number"],
+    ], stored);
+    const site = [stored.charging_site_name, stored.charging_site_operator].filter(Boolean).join(" · ");
+    if (site) set.append(element("p", site));
+    const rowActions = element("div", null, "row-actions");
+    rowActions.append(this.button(this.t("Set on map", "Auf Karte setzen"), (event) => {
+      event.target.disabled = true;
+      void this.repairMap(set, "start", stored);
+    }));
+    set.append(rowActions);
+    const others = (this.dayRows ?? []).filter((item) => item.charge_id && item.charge_id !== row.charge_id && !item.live);
+    if (others.length) {
+      const merge = element("fieldset");
+      merge.append(element("legend", this.t("Merge", "Zusammenführen")));
+      const label = element("label", this.t("Merge this charge with", "Diese Ladung zusammenführen mit"));
+      const select = element("select");
+      for (const other of others) {
+        const option = element("option", `${this.clock(other.start_time)} · ${this.measure(other.energy_kwh, "kWh") ?? ""} ${this.money(other.cost_total, other.currency) ?? ""}`);
+        option.value = other.charge_id;
+        select.append(option);
+      }
+      label.append(select);
+      const mergeActions = element("div", null, "row-actions");
+      mergeActions.append(this.button(this.t("Merge", "Zusammenführen"), () => this.repairAction(
+        this.t("Merge the selected charge into this one? Energy and costs are added.",
+          "Gewählte Ladung in diese übernehmen? Energie und Kosten werden addiert."),
+        { action: "merge_charges", charge_id: row.charge_id, other_id: select.value },
+      )));
+      merge.append(label, mergeActions);
+      form.append(merge);
+    }
+    field(form, "notes", this.t("Note", "Notiz"), "text", stored.notes).maxLength = 2000;
+    const remove = this.button(this.t("Delete charge", "Ladung löschen"), () => this.repairAction(
+      this.t("Delete this charge? It can be restored from the change log.",
+        "Diese Ladung löschen? Sie lässt sich im Änderungsprotokoll wiederherstellen."),
+      { action: "delete_charge", charge_id: row.charge_id },
+    ), "ghost danger");
+    finish();
+    form.querySelector(".actions")?.append(remove);
+  }
+
+  async loadRepairLog() {
+    this.repairLog.querySelectorAll("ol, p").forEach((node) => node.remove());
+    if (!this.isAdmin()) {
+      this.repairLog.append(element("p", this.t("Only administrators can repair.", "Nur Administratoren können reparieren.")));
+      return;
+    }
+    let entries;
+    try {
+      ({ entries } = await this._hass.callWS({ type: "ford_triplog/repair_log", entry_id: this.vehicle.value }));
+    } catch (error) {
+      this.repairLog.append(element("p", error.message ?? String(error)));
+      return;
+    }
+    if (!entries.length) {
+      this.repairLog.append(element("p", this.t("No repairs yet.", "Noch keine Reparaturen.")));
+      return;
+    }
+    const actions = {
+      update: this.t("changed", "geändert"), delete: this.t("deleted", "gelöscht"),
+      merge: this.t("merged", "zusammengeführt"), copy_start: this.t("start taken over", "Start übernommen"),
+      copy_end: this.t("end taken over", "Ziel übernommen"),
+    };
+    const list = element("ol");
+    for (const entry of entries) {
+      const item = element("li");
+      const kind = entry.kind === "trip" ? this.t("Trip", "Fahrt") : this.t("Charge", "Ladung");
+      const when = new Date(entry.created_at).toLocaleString(this._hass.locale?.language ?? undefined);
+      const text = element("span", `${when} · ${kind} ${entry.item_id} ${actions[entry.action] ?? entry.action}${entry.summary && entry.action === "update" ? ` (${entry.summary})` : ""}`);
+      if (entry.undone_at) text.classList.add("undone");
+      item.append(text);
+      if (!entry.undone_at) {
+        item.append(this.button(this.t("Undo", "Rückgängig"), async () => {
+          try {
+            await this.repairCall({ action: "undo", log_id: entry.log_id });
+            await this.load();
+            await this.loadRepairLog();
+          } catch (error) {
+            this.error.textContent = error.message ?? String(error);
+          }
+        }, "ghost"));
+      }
+      list.append(item);
+    }
+    this.repairLog.append(list);
   }
 
   form(container, title, save) {
