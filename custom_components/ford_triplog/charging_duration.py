@@ -8,9 +8,10 @@ Older SQLite records are computed on read without a schema migration.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
 from math import isfinite
-from typing import Any, Mapping
+from typing import Any
 
 
 def _timestamp(value: Any) -> datetime | None:
@@ -41,6 +42,10 @@ def charging_end_time(charge: Mapping[str, Any]) -> str | None:
         _elapsed_seconds(start, completion) is not None
         and _elapsed_seconds(completion, end) is not None
     ):
+        # FordPass reports COMPLETED in UTC, start and end are stored in local
+        # time. Use the same offset, so cards that cut the text show it right.
+        if completion.tzinfo is not None and end.tzinfo is not None:
+            return completion.astimezone(end.tzinfo).isoformat()
         return str(charge["completion_time"])
     return charge.get("end_time")
 

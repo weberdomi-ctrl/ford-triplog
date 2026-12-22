@@ -366,3 +366,41 @@ async def test_trip_maintenance_recalculate_and_delete(hass, car) -> None:
     restored = _stored(db_path, "trips", "trip_id", trips[1]["trip_id"])
     assert restored["battery_capacity_kwh"] == 77.0
     assert _stored(db_path, "trips", "trip_id", trips[0]["trip_id"])["battery_capacity_kwh"] == 77.0
+
+
+async def test_repaired_times_are_stored_in_local_time(hass, car) -> None:
+    await hass.config.async_set_time_zone("Europe/Zurich")
+    entry, runtime = await setup_vehicle(hass, car)
+    storage = runtime["coordinator"].storage
+    db_path = storage.database.db_path
+    trip = _trip("20261201T003000", "2026-12-01T00:30:00+01:00", "2026-12-01T01:00:00+01:00",
+                 (1000.0, 1020.0), (80, 70), HOME, UZNACH)
+    assert await storage.save_trip(dict(trip))
+    # The panel sends UTC; 23:40Z is 00:40 on 1 December, not November.
+    saved = await _repair(hass, entry, action="update_trip", trip_id=trip["trip_id"],
+                          changes={"start_time": "2026-11-30T23:40:00.000Z"})
+    assert saved.error is None, saved.error
+    data = _stored(db_path, "trips", "trip_id", trip["trip_id"])
+    assert data["start_time"] == "2026-12-01T00:40:00+01:00"
+
+    # Mixed offsets: 16:50Z is after 17:22+01:00 although its text is smaller.
+    charge = _charge("20261221T172223", "2026-12-21T17:22:20+01:00", "2026-12-21T16:50:00+00:00",
+                     5.0, 2.0, "manual")
+    assert await storage.save_charge(dict(charge))
+    noted = await _repair(hass, entry, action="update_charge", charge_id=charge["charge_id"],
+                          changes={"notes": "ok"})
+    assert noted.error is None, noted.error
+
+
+def test_charging_end_uses_the_local_offset() -> None:
+    from custom_components.ford_triplog.charging_duration import (
+        charging_duration_seconds,
+        charging_end_time,
+    )
+
+    charge = {
+        "start_time": "2026-12-21T17:22:20+01:00", "end_time": "2026-12-22T06:36:13+01:00",
+        "completion_time": "2026-12-21T22:01:21+00:00",
+    }
+    assert charging_end_time(charge) == "2026-12-21T23:01:21+01:00"
+    assert charging_duration_seconds(charge) == 20341

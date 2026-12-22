@@ -2351,7 +2351,7 @@ class FordTriplogLogbook extends HTMLElement {
     )));
     this.repairFieldset(form, this.t("Time and battery", "Zeit und Batterie"), [
       ["start_time", this.t("Start", "Start"), "datetime-local"],
-      ["end_time", this.t("End", "Ende"), "datetime-local"],
+      ["end_time", stored.completion_time ? this.t("Unplugged", "Ausgesteckt") : this.t("End", "Ende"), "datetime-local"],
       ["start_soc", this.t("SOC start (%)", "SOC Start (%)"), "number"],
       ["end_soc", this.t("SOC end (%)", "SOC Ende (%)"), "number"],
     ], stored);

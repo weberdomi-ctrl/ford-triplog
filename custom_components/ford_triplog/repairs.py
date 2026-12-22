@@ -169,6 +169,21 @@ def _log(
     return int(cursor.lastrowid)
 
 
+def _moment(value: Any) -> float:
+    """Comparable time; stored texts can have different UTC offsets."""
+    parsed = dt_util.parse_datetime(str(value or ""))
+    if parsed is None:
+        return 0.0
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt_util.get_default_time_zone())
+    return parsed.timestamp()
+
+
+def _ends_before_start(data: dict[str, Any]) -> bool:
+    start, end = _moment(data.get("start_time")), _moment(data.get("end_time"))
+    return bool(start and end and end < start)
+
+
 def _day(value: Any) -> date | None:
     parsed = dt_util.parse_datetime(str(value or ""))
     if parsed is None:
@@ -208,7 +223,9 @@ def _clean_changes(changes: dict[str, Any], allowed: set[str]) -> dict[str, Any]
                 raise RepairError("invalid_value", f"{key} must be a date and time")
             if parsed.tzinfo is None:
                 parsed = parsed.replace(tzinfo=dt_util.get_default_time_zone())
-            clean[key] = parsed.isoformat()
+            # Trips and charges are stored in local time; statistics take the
+            # calendar day and month from the text.
+            clean[key] = dt_util.as_local(parsed).isoformat()
         elif key in {"notes", "currency", "start_address", "end_address"}:
             clean[key] = value
         elif key == "include_in_statistics":
@@ -314,7 +331,7 @@ class TripRepairs:
                 clean.setdefault(key, data[key])
         if not clean:
             return {"log_id": None, "trip": before["data"]}
-        if data.get("start_time") and data.get("end_time") and data["end_time"] < data["start_time"]:
+        if _ends_before_start(data):
             raise RepairError("invalid_value", "The end is before the start")
         data = self._recalculate_trip(data)
         summary = ", ".join(sorted(clean))
@@ -562,7 +579,7 @@ class TripRepairs:
         data.update(clean)
         if "start_latitude" in clean or "start_longitude" in clean:
             await self._relocate_charge(data, clean)
-        if data.get("start_time") and data.get("end_time") and data["end_time"] < data["start_time"]:
+        if _ends_before_start(data):
             raise RepairError("invalid_value", "The end is before the start")
         data = await self._recalculate_charge(data, clean)
         summary = ", ".join(sorted(clean))
@@ -613,10 +630,10 @@ class TripRepairs:
         if first is None or second is None:
             raise RepairError("not_found", "Charge not found")
         main, extra = dict(first["data"]), second["data"]
-        ordered = sorted((main, extra), key=lambda item: str(item.get("start_time") or ""))
+        ordered = sorted((main, extra), key=lambda item: _moment(item.get("start_time")))
         main["start_time"] = ordered[0].get("start_time")
         main["start_soc"] = ordered[0].get("start_soc", main.get("start_soc"))
-        latest = max((main, extra), key=lambda item: str(item.get("end_time") or ""))
+        latest = max((main, extra), key=lambda item: _moment(item.get("end_time")))
         main["end_time"] = latest.get("end_time")
         if latest.get("end_soc") is not None:
             main["end_soc"] = latest.get("end_soc")
