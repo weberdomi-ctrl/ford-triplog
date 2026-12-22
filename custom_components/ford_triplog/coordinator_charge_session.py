@@ -474,6 +474,14 @@ class ChargeSessionMixin:
             completion_soc = optional_float(state.get("soc"))
         if completion_soc is None:
             completion_soc = optional_float(charge.last_live_charging_soc)
+        # Until unplugging (resuming resets the value) the battery can only
+        # lose energy, e.g. by preheating. The highest level is the one the
+        # charge ended with; the vehicle may report it a little late.
+        previous_soc = optional_float(charge.completion_soc)
+        if previous_soc is not None and (
+            completion_soc is None or previous_soc > completion_soc
+        ):
+            completion_soc = previous_soc
         charge.completion_soc = completion_soc
 
         charger_energy = optional_float(

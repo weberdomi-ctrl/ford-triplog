@@ -5,7 +5,11 @@
 ### Added
 - Options → Manage trips: recalculate trip energy and consumption with a corrected battery capacity, or delete trips in a date range; both can be undone in the panel's change log (#134).
 
+### Changed
+- The battery level at the end of a charge is the level when charging ended. FordPass reports the level at unplugging, which is lower after preheating.
+
 ### Fixed
+- Times and battery levels corrected with *Repair charge* were replaced by the FordPass values at the next start of Home Assistant.
 - The panel showed a charging time of 0 min and one interruption too many when the vehicle stayed plugged in after charging.
 - The end of a charge is reported in local time like its start (sensor attributes `end_time` used UTC).
 - Times changed with *Repair trip* / *Repair charge* are stored in local time; UTC could move a trip or charge near midnight to the wrong day or month in the statistics.

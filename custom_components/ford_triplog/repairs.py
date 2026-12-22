@@ -75,6 +75,18 @@ def ensure_table(db: sqlite3.Connection) -> None:
     )
 
 
+def repaired_charge_ids(db_path: str, vehicle_id: int) -> set[str]:
+    """IDs of charges changed by the user (repair log, not undone)."""
+    with sqlite3.connect(db_path) as db:
+        ensure_table(db)
+        rows = db.execute(
+            "SELECT DISTINCT item_id FROM repair_log WHERE vehicle_id = ? "
+            "AND kind = 'charge' AND undone_at IS NULL",
+            (vehicle_id,),
+        ).fetchall()
+    return {row[0] for row in rows}
+
+
 # --- raw rows -----------------------------------------------------------
 
 def _row(db: sqlite3.Connection, table: str, key: str, vehicle_id: int, item_id: str):
@@ -521,6 +533,8 @@ class TripRepairs:
         charge = Charge.from_dict(dict(data))
         if "energy_added_kwh" in clean:
             charge.energy_source = "manual"
+        if "end_soc" in clean:
+            charge.end_soc_source = "manual"
         if "energy_billed_kwh" in clean:
             charge.energy_billed_source = "manual" if clean["energy_billed_kwh"] is not None else "none"
         if any(key in clean for key in ("cost_total", "energy_billed_kwh", "energy_added_kwh", "currency")):
