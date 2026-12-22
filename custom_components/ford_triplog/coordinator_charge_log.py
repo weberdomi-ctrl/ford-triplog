@@ -332,7 +332,11 @@ class ChargeLogMixin:
             )
             if local_soc is None or ford_soc is None:
                 return False
-            if abs(local_soc - ford_soc) > CHARGE_LOG_LINK_SOC_TOLERANCE:
+            drift = (
+                self._end_soc_drift(item, ford_soc)
+                if local_key == "end_soc" else abs(local_soc - ford_soc)
+            )
+            if drift > CHARGE_LOG_LINK_SOC_TOLERANCE:
                 return False
 
         attributes = snapshot.get("attributes")

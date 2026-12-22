@@ -174,3 +174,75 @@ async def test_last_charge_during_wait_matches_after_long_plug_time(hass, car) -
     assert len(charges) == 1, charges
     assert charges[0]["energy_source"] == "ford_last_charge"
     assert charges[0]["energy_added_kwh"] == pytest.approx(4.0)
+
+
+@pytest.mark.parametrize("ford_in_time", [True, False])
+async def test_end_soc_is_the_level_when_charging_ended(hass, car, ford_in_time) -> None:
+    """Live 21./22.12.2026: charged to 100 %, 96 % after preheating, unplugged."""
+    from .test_panel_repair import _repair
+
+    old = ford_last_charge(
+        dt_util.parse_datetime("2026-12-12T11:46:00Z"),
+        dt_util.parse_datetime("2026-12-12T15:58:00Z"),
+        dt_util.parse_datetime("2026-12-12T16:10:00Z"), 22, 80, 42.0,
+    )
+    hass.states.async_set(LAST_CHARGE, "42.0", old)
+    hass.states.async_set(PLUG, "DISCONNECTED")
+    car.state["soc"] = 70
+    entry, _runtime = await setup_vehicle(hass, car)
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_LAST_CHARGE: LAST_CHARGE}
+    )
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    hass.states.async_set(PLUG, "CONNECTED")
+    await hass.async_block_till_done()
+    begin = dt_util.utcnow()
+    await car.set(charging="IN_PROGRESS")
+    for soc in (80, 90, 99):
+        await car.wait(1200)
+        await car.set(soc=soc)
+    await car.set(charging="COMPLETED")
+    await car.set(soc=100)  # reported a little after the end
+    await car.wait(7 * 3600)
+    for soc in (98, 96, 94):  # preheating
+        await car.set(soc=soc)
+        await car.wait(300)
+    hass.states.async_set(PLUG, "DISCONNECTED")
+    await hass.async_block_till_done()
+    plug_out = dt_util.utcnow()
+    ford = ford_last_charge(begin, plug_out, plug_out, 70, 94, 24.0)
+    if ford_in_time:
+        await car.wait(30)
+        hass.states.async_set(LAST_CHARGE, "24.0", ford)
+        await hass.async_block_till_done()
+    await car.wait(400)
+    if not ford_in_time:
+        hass.states.async_set(LAST_CHARGE, "24.0", ford)
+        await hass.async_block_till_done()
+        await car.wait(60)
+
+    runtime = hass.data["ford_triplog"][entry.entry_id]
+    charges = await runtime["history"].get_all_charges()
+    assert len(charges) == 1, charges
+    charge = charges[0]
+    assert (charge["start_soc"], charge["end_soc"], charge["fordpass_end_soc"]) == (70, 100, 94)
+    assert charge["energy_added_kwh_fordpass"] == 24.0
+
+    # The next start keeps it, and a value corrected by the user as well.
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await car.wait(60)
+    runtime = hass.data["ford_triplog"][entry.entry_id]
+    charges = await runtime["history"].get_all_charges()
+    assert [c["end_soc"] for c in charges] == [100]
+    saved = await _repair(hass, entry, action="update_charge",
+                          charge_id=charge["charge_id"], changes={"end_soc": 97})
+    assert saved.error is None, saved.error
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await car.wait(60)
+    runtime = hass.data["ford_triplog"][entry.entry_id]
+    charges = await runtime["history"].get_all_charges()
+    assert [c["end_soc"] for c in charges] == [97]

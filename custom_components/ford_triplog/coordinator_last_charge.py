@@ -21,6 +21,9 @@ LATE_LAST_CHARGE_END_TOLERANCE_SECONDS = 900
 LATE_LAST_CHARGE_MAX_START_DELAY_SECONDS = 6 * 3600
 LATE_LAST_CHARGE_MAX_AGE_SECONDS = 7 * 24 * 3600
 LATE_LAST_CHARGE_SOC_TOLERANCE = 5.0
+# After charging, a vehicle that stays plugged in can lose energy (preheating).
+PLUGGED_IN_AFTER_CHARGE_SECONDS = 300
+MAX_PLUGGED_IN_SOC_LOSS = 20.0
 LATE_LAST_CHARGE_LOCATION_TOLERANCE_METERS = 1000.0
 
 
@@ -518,12 +521,40 @@ class LastChargeMixin:
         )
 
     @classmethod
+    def _unplugged_after_completion(cls, completion_time: Any, end_time: Any) -> bool:
+        """Whether the vehicle stayed plugged in for a while after charging."""
+        completion = cls._parse_fordpass_datetime(completion_time)
+        end = cls._parse_fordpass_datetime(end_time)
+        if completion is None or end is None:
+            return False
+        return (end - completion).total_seconds() >= PLUGGED_IN_AFTER_CHARGE_SECONDS
+
+    @classmethod
+    def _end_soc_drift(cls, item: dict[str, Any], ford_last_soc: float) -> float | None:
+        """Difference between a stored end SOC and FordPass' SOC at unplugging.
+
+        A lower FordPass value is expected when the vehicle stayed plugged in
+        after charging, so it does not count against the same session.
+        """
+        local = optional_float(item.get("end_soc"))
+        if local is None:
+            return None
+        if 0 < local - ford_last_soc <= MAX_PLUGGED_IN_SOC_LOSS and (
+            cls._unplugged_after_completion(
+                item.get("completion_time"), item.get("end_time")
+            )
+        ):
+            return 0.0
+        return abs(ford_last_soc - local)
+
+    @classmethod
     def _apply_fordpass_snapshot_session_values(
         cls,
         charge: Charge,
         snapshot: dict[str, Any] | None,
         *,
         allow_start_drift: bool = False,
+        archived: bool = False,
     ) -> bool:
         """Apply canonical FordPass session timestamps and SOC values.
 
@@ -585,10 +616,24 @@ class LastChargeMixin:
 
         if last_soc is not None:
             charge.fordpass_end_soc = last_soc
-            if charge.end_soc != last_soc:
-                charge.end_soc = last_soc
+            end_soc, source = last_soc, "ford_last_charge"
+            completion_soc = optional_float(charge.completion_soc)
+            # FordPass reports the level at unplugging. When the vehicle stayed
+            # plugged in and lost energy (preheating), the charge ended higher.
+            # Archived charges keep the choice made when they were saved.
+            if (
+                completion_soc is not None
+                and completion_soc > last_soc
+                and cls._unplugged_after_completion(
+                    charge.completion_time, charge.end_time
+                )
+                and (not archived or charge.end_soc_source == "charging_completed")
+            ):
+                end_soc, source = completion_soc, "charging_completed"
+            if charge.end_soc != end_soc:
+                charge.end_soc = end_soc
                 changed = True
-            charge.end_soc_source = "ford_last_charge"
+            charge.end_soc_source = source
 
         ford_charging_type = cls._normalize_charging_type(
             cls._snapshot_attribute(snapshot, "chargerType")
@@ -721,7 +766,9 @@ class LastChargeMixin:
         )
 
         charge = Charge.from_dict(data)
-        if not self._apply_fordpass_snapshot_session_values(charge, snapshot):
+        if not self._apply_fordpass_snapshot_session_values(
+            charge, snapshot, archived=True
+        ):
             return False
 
         # If an old build captured the end location far after the actual charge
@@ -888,10 +935,13 @@ class LastChargeMixin:
                 ):
                     continue
 
-            local_end_soc = optional_float(item.get("end_soc"))
-            soc_drift = 0.0
-            if ford_last_soc is not None and local_end_soc is not None:
-                soc_drift = abs(ford_last_soc - local_end_soc)
+            soc_drift = (
+                self._end_soc_drift(item, ford_last_soc)
+                if ford_last_soc is not None else None
+            )
+            if soc_drift is None:
+                soc_drift = 0.0
+            else:
                 if soc_drift > LATE_LAST_CHARGE_SOC_TOLERANCE:
                     continue
 
@@ -1037,13 +1087,30 @@ class LastChargeMixin:
         )
         return True
 
+    async def _async_user_repaired_charge_ids(self) -> set[str]:
+        """Charges with a repair in the change log that was not undone."""
+        database = getattr(self.storage, "database", None)
+        if database is None:
+            return set()
+        from .repairs import repaired_charge_ids
+
+        try:
+            return await self.hass.async_add_executor_job(
+                repaired_charge_ids, str(database.db_path), database.vehicle_id
+            )
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Could not read the change log of repairs")
+            return set()
+
     async def _async_reconcile_last_charge_archive(self) -> None:
         """Repair stale charge data and backfill a recent missing Last Charge."""
 
         archived = await self.storage.load_archived_charges()
+        # Values corrected by the user must not be replaced by FordPass again.
+        user_repaired = await self._async_user_repaired_charge_ids()
         repaired = False
         for item in archived:
-            if isinstance(item, dict):
+            if isinstance(item, dict) and item.get("charge_id") not in user_repaired:
                 repaired = (
                     await self._async_repair_archived_charge_from_snapshot(item)
                     or repaired
