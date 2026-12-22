@@ -6,6 +6,7 @@
 - Options → Manage trips: recalculate trip energy and consumption with a corrected battery capacity, or delete trips in a date range; both can be undone in the panel's change log (#134).
 
 ### Fixed
+- The panel showed a charging time of 0 min and one interruption too many when the vehicle stayed plugged in after charging.
 - The end of a charge is reported in local time like its start (sensor attributes `end_time` used UTC).
 - Times changed with *Repair trip* / *Repair charge* are stored in local time; UTC could move a trip or charge near midnight to the wrong day or month in the statistics.
 
