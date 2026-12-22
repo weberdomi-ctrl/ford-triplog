@@ -5,6 +5,10 @@
 ### Added
 - Options → Manage trips: recalculate trip energy and consumption with a corrected battery capacity, or delete trips in a date range; both can be undone in the panel's change log (#134).
 
+### Fixed
+- The end of a charge is reported in local time like its start (sensor attributes `end_time` used UTC).
+- Times changed with *Repair trip* / *Repair charge* are stored in local time; UTC could move a trip or charge near midnight to the wrong day or month in the statistics.
+
 ### Removed
 - The dashboard examples and templates in `docs/examples/` (statistics dashboard, starter dashboard, card examples); the Triplog panel replaces them. The sensors stay available for own dashboards.
 
