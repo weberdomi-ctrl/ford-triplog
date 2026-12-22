@@ -16,6 +16,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from .charging_duration import charging_duration_seconds
 from .const import BUILD, CONF_ODOMETER, CONF_SOC, CONF_TRACKER, DOMAIN
 from .coordinator_charge_power import charge_power_value, summarize_charge_power
 from .journey import build_pause_id
@@ -100,6 +101,24 @@ def _iso(value) -> str | None:
     return parsed.isoformat() if parsed else None
 
 
+def _transfer_seconds(charge, start, stop) -> int | None:
+    """Charging time without pauses, the same as in history and statistics."""
+    if not start or not stop:
+        return None
+    if charge.pause_started_at:
+        # The pause until unplugging is still open and not in the total yet.
+        paused = charge.pause_duration_seconds or 0
+        return max(0, int((stop - start).total_seconds() - paused))
+    # When the session is finished, the total includes the time from the end
+    # of charging until unplugging: measure from the whole plug session.
+    return charging_duration_seconds({
+        "start_time": charge.start_time,
+        "end_time": charge.end_time,
+        "completion_time": charge.completion_time,
+        "pause_duration_seconds": charge.pause_duration_seconds,
+    })
+
+
 def _charge_details(charge) -> dict:
     """Fields for the expandable charge details in the panel."""
     start = _timestamp(charge.start_time)
@@ -126,17 +145,14 @@ def _charge_details(charge) -> dict:
     return {
         "end_time": stop.isoformat() if stop else None,
         "plug_out_time": plugged_out.isoformat() if plugged_out else None,
-        # Time with energy transfer: pauses (e.g. finished in the evening,
-        # topped up while preconditioning in the morning) do not count.
-        "duration_seconds": (
-            max(0, int((stop - start).total_seconds() - (charge.pause_duration_seconds or 0)))
-            if start and stop else None
-        ),
-        # Every stop while plugged in is a pause; the last one (until
-        # unplugging) is still open and is not an interruption.
+        # Time with energy transfer, without pauses.
+        "duration_seconds": _transfer_seconds(charge, start, stop),
+        # A pause is an interruption when charging went on afterwards; the
+        # last one (until unplugging) is not. Older charges have no resumes.
         "resume_count": max(
             0,
-            int(charge.pause_count or 0) - (1 if charge.pause_started_at else 0),
+            int(charge.charging_resume_count or 0),
+            int(charge.pause_count or 0) - 1,
         ),
         "start_soc": charge.start_soc,
         "end_soc": charge.end_soc,
@@ -790,7 +806,6 @@ def _charge_place_label(hass: HomeAssistant, charge: dict) -> str:
 
 def _charging_lists(hass: HomeAssistant, data: dict) -> dict:
     """Places, providers, largest and fastest charges of a period."""
-    from .charging_duration import charging_duration_seconds
 
     charges = data.pop("charges")
     place_names = {"home": "@home", "work": "@work"}

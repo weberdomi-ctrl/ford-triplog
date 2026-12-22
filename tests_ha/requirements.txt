@@ -4,3 +4,6 @@
 # release that pytest-homeassistant-custom-component installs.
 pytest-homeassistant-custom-component==0.13.375
 home-assistant-frontend==20260930.5
+# Not pinned by the test package: 10.x removed habluetooth.util.recover_adapter,
+# which its fixtures patch. Drop this pin when the test package is bumped.
+habluetooth==8.0.0

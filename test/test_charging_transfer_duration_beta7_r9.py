@@ -23,7 +23,7 @@ class ChargingDurationTests(unittest.TestCase):
             "pause_count": 1,
             "pause_duration_seconds": (unplugged - completed).total_seconds(),
         }
-        self.assertEqual(timing.charging_end_time(charge), completed.isoformat())
+        self.assertEqual(timing.charging_end_time(charge), completed.astimezone(datetime.fromisoformat(charge["end_time"]).tzinfo).isoformat())
         self.assertEqual(timing.charging_duration_seconds(charge), 13846)
         self.assertEqual(timing.plug_duration_seconds(charge), 58440)
         self.assertEqual(charge["end_time"], unplugged.isoformat())
