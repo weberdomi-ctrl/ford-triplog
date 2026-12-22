@@ -236,6 +236,35 @@ def test_charge_details_exclude_pauses() -> None:
     assert details["plug_out_time"] is None  # unplugged 2 min after stop
 
 
+def test_charge_details_overnight_with_one_interruption() -> None:
+    """Live 21.12.2026: stopped at 80 %, went on to 100 %, unplugged next morning.
+
+    The closed pause total contains the night; the panel showed 0 min and
+    2 interruptions.
+    """
+    from custom_components.ford_triplog.charge import Charge
+    from custom_components.ford_triplog.panel import _charge_details
+
+    data = {
+        "charge_id": "20261221T172223",
+        "start_time": "2026-12-21T17:22:20+01:00",
+        "completion_time": "2026-12-21T22:01:21+00:00",
+        "end_time": "2026-12-22T06:36:13+01:00",
+        "pause_duration_seconds": 29999.0,
+        "pause_count": 2, "charging_resume_count": 1,
+    }
+    details = _charge_details(Charge.from_dict(data))
+    assert details["duration_seconds"] == 4 * 3600 + 53 * 60 + 54
+    assert details["resume_count"] == 1
+    assert details["plug_out_time"] == "2026-12-22T06:36:13+01:00"
+
+    # One stop, unplugged next morning: no interruption.
+    single = {**data, "pause_duration_seconds": 27292.0, "pause_count": 1, "charging_resume_count": 0}
+    details = _charge_details(Charge.from_dict(single))
+    assert details["duration_seconds"] == 5 * 3600 + 39 * 60 + 1
+    assert details["resume_count"] == 0
+
+
 async def test_curve_is_closed_when_zero_kw_arrives_too_late(hass, car) -> None:
     """Live 18.12.2026: no 0 kW update before unplugging; energy was short."""
     car.state["soc"] = 28
