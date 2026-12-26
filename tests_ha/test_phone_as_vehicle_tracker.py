@@ -105,3 +105,53 @@ async def test_real_vehicle_gps_stays_authoritative(hass, car) -> None:
     await _drive(hass, car, HOME, UZNACH, 13)
     (trip,) = await runtime["history"].get_all_trips()
     assert _near((trip["end_latitude"], trip["end_longitude"]), HOME)
+
+
+@pytest.mark.parametrize("before_ignition_off", [True, False])
+async def test_charge_after_the_trip_is_where_the_vehicle_is(
+    hass, car, before_ignition_off
+) -> None:
+    """Live: charging started 10 s before ignition OFF, with the position at home."""
+    runtime = await _setup(hass, car, vehicle_is_phone=True)
+    if before_ignition_off:
+        original = car.set
+
+        async def _set(**changes):
+            if changes.get("ignition") == "OFF":
+                await original(charging="IN_PROGRESS")
+                await car.wait(10)
+            await original(**changes)
+
+        car.set = _set
+        await _drive(hass, car, HOME, UZNACH, 13)
+        car.set = original
+    else:
+        await _drive(hass, car, HOME, UZNACH, 13)
+        await car.set(charging="IN_PROGRESS")
+    for soc in (60, 70, 80):
+        await car.wait(600)
+        await car.set(soc=soc)
+    await car.set(charging="COMPLETED")
+    await car.wait(700)
+
+    (charge,) = await runtime["history"].get_all_charges()
+    for name in ("start", "end"):
+        assert _near((charge[f"{name}_latitude"], charge[f"{name}_longitude"]), UZNACH), name
+
+
+async def test_relocating_a_charge_drops_the_home_tariff(hass, car) -> None:
+    """Repair: a charge moved away from home no longer has the home price."""
+    from .test_panel_repair import _charge, _repair, _stored
+
+    entry, runtime = await setup_vehicle(hass, car)
+    storage = runtime["coordinator"].storage
+    charge = _charge("20261226T084226", "2026-12-26T08:42:26+01:00", "2026-12-26T09:30:00+01:00",
+                     20.0, 7.57, "home_tariff")
+    charge["energy_cost"] = 7.57
+    charge["cost_finalized"] = True
+    assert await storage.save_charge(dict(charge))
+    moved = await _repair(hass, entry, action="update_charge", charge_id=charge["charge_id"],
+                          changes={"start_latitude": UZNACH[0], "start_longitude": UZNACH[1]})
+    assert moved.error is None, moved.error
+    data = _stored(storage.database.db_path, "charges", "charge_id", charge["charge_id"])
+    assert (data["cost_total"], data["cost_source"]) == (None, "none")
