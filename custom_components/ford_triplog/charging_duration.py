@@ -59,6 +59,26 @@ def plug_duration_seconds(charge: Mapping[str, Any]) -> int | None:
     return int(elapsed) if elapsed is not None else None
 
 
+def _pause_after_session_end(charge: Mapping[str, Any]) -> float:
+    """Recorded pause that lies after the stored end of the session.
+
+    The last pause runs from the end of charging until unplugging. A late
+    FordPass Last Charge (or a repair) can move end_time from unplugging back
+    to the end of charging. That part of the pause is then no longer between
+    start_time and end_time and must not be subtracted again (live 26.12.2026:
+    2:39 h shown for a charge of 3:02 h). detected_end_time keeps the time of
+    unplugging.
+    """
+    completion = _timestamp(charge.get("completion_time"))
+    end = _timestamp(charge.get("end_time"))
+    unplugged = _timestamp(charge.get("detected_end_time"))
+    after_end = _elapsed_seconds(end, unplugged)
+    after_completion = _elapsed_seconds(completion, unplugged)
+    if after_end is None or after_completion is None:
+        return 0.0
+    return min(after_end, after_completion)
+
+
 def charging_duration_seconds(charge: Mapping[str, Any]) -> int | None:
     """Energy-transfer duration, excluding recorded idle/paused plug time.
 
@@ -78,6 +98,8 @@ def charging_duration_seconds(charge: Mapping[str, Any]) -> int | None:
         paused = float(charge.get("pause_duration_seconds") or 0)
     except (TypeError, ValueError):
         paused = 0.0
+    if paused > 0:
+        paused -= _pause_after_session_end(charge)
     if isfinite(paused) and 0 < paused <= connected:
         return max(0, int(connected - paused))
 
