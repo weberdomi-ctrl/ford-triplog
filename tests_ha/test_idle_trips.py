@@ -25,6 +25,8 @@ async def test_short_ignition_without_driving_is_discarded(hass, car) -> None:
     _entry, runtime = await setup_vehicle(hass, car)
     await ignition_cycle(car, 70)  # fetch something from the car
     assert await runtime["history"].get_all_trips() == []
+    # Nothing is left to recover at the next restart (live 26.12.2026).
+    assert await runtime["coordinator"].storage.load_current_trip() is None
 
     # The real drive afterwards is stored as usual.
     car.state["ignition"] = "OFF"
