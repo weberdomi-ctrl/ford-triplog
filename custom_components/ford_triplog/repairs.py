@@ -537,7 +537,12 @@ class TripRepairs:
             charge.end_soc_source = "manual"
         if "energy_billed_kwh" in clean:
             charge.energy_billed_source = "manual" if clean["energy_billed_kwh"] is not None else "none"
-        if any(key in clean for key in ("cost_total", "energy_billed_kwh", "energy_added_kwh", "currency")):
+        # A new position can belong to another zone tariff.
+        relocated = "start_latitude" in clean or "start_longitude" in clean
+        if relocated or any(
+            key in clean
+            for key in ("cost_total", "energy_billed_kwh", "energy_added_kwh", "currency")
+        ):
             charge.begin_manual_cost_edit()
             if "cost_total" in clean:
                 for name in ("energy_cost", "session_fee", "time_fee", "blocking_fee", "parking_fee", "other_cost"):
