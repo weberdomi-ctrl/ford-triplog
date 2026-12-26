@@ -209,6 +209,8 @@ class TripEndMixin:
         trip = trip_obj.to_dict()
 
         if await self._async_discard_idle_trip(trip):
+            # Otherwise every restart would recover this trip again.
+            await self.storage.delete_current_trip()
             return
 
         # Net battery-energy calculation. A negative value is intentional:
