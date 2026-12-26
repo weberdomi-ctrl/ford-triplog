@@ -69,7 +69,7 @@ Depending on the available information, the session may include:
 
 ## Charging power curve
 
-Vehicles with the FordPass charging power sensor (`elvehchargingpower`) get a charging curve per charge. While a charge is open, every change of the charging power (kW) is stored together with the battery level in the Triplog database. Curves are kept like the charge itself; charges recorded before this feature have no curve.
+Vehicles with a charging power sensor get a charging curve per charge. The sensor is detected automatically: `elvehchargingpower` of FordPass, or the calculated charging power (kW) of the JAC connector. While a charge is open, every change of the charging power (kW) is stored together with the battery level in the Triplog database. Curves are kept like the charge itself; charges recorded before this feature have no curve.
 
 After the charge, Ford Triplog stores:
 
