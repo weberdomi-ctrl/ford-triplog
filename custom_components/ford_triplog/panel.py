@@ -115,6 +115,7 @@ def _transfer_seconds(charge, start, stop) -> int | None:
         "start_time": charge.start_time,
         "end_time": charge.end_time,
         "completion_time": charge.completion_time,
+        "detected_end_time": charge.detected_end_time,
         "pause_duration_seconds": charge.pause_duration_seconds,
     })
 
