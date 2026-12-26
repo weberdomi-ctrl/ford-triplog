@@ -427,6 +427,16 @@ class TripEndMixin:
             return None
         return end - start
 
+    def _moved_apart(self, first: dict[str, Any], second: dict[str, Any]) -> bool:
+        """Both positions are known and more than the GPS tolerance apart."""
+        values = [
+            optional_float(state.get(key))
+            for state in (first, second) for key in ("latitude", "longitude")
+        ]
+        return None not in values and (
+            self._distance_meters(*values) > TRIP_END_GPS_MAX_DISTANCE_METERS
+        )
+
     @staticmethod
     def _same_odometer(
         end_state: dict[str, Any], state: dict[str, Any] | None,
@@ -441,6 +451,17 @@ class TripEndMixin:
             and odometer is not None
             and abs(end_odometer - odometer) < 0.5
         )
+
+    def _vehicle_tracker_is_route_phone(self) -> bool:
+        """The configured vehicle position is one of the two route phones.
+
+        Vehicles without their own GPS use a phone as vehicle tracker. When
+        the other person drives, that phone stays behind and must not decide
+        where the vehicle ended.
+        """
+        tracker = str((getattr(self, "config", None) or {}).get("tracker") or "")
+        phones = getattr(self.route_tracker, "paired_phone_entities", None)
+        return bool(tracker and phones and tracker in phones())
 
     def _trace_trip_end(
         self,
@@ -597,6 +618,26 @@ class TripEndMixin:
                     vehicle_age,
                 )
 
+
+        # With two phones, a trace is only returned when it matches the vehicle
+        # position or the odometer. If it ends elsewhere, the odometer has
+        # shown that the other phone was driving.
+        if (
+            vehicle_valid
+            and route_latitude is not None
+            and route_longitude is not None
+            and self._vehicle_tracker_is_route_phone()
+            and self._distance_meters(
+                float(vehicle_latitude), float(vehicle_longitude),
+                float(route_latitude), float(route_longitude),
+            ) > TRIP_END_GPS_MAX_DISTANCE_METERS
+        ):
+            vehicle_valid = False
+            _LOGGER.info(
+                "Trip-end vehicle position comes from a phone that did not "
+                "travel with the vehicle; using the phone trace that matches "
+                "the odometer"
+            )
 
         distance: float | None = None
         if route_valid and vehicle_valid:
