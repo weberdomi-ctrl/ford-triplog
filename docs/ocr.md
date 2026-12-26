@@ -217,6 +217,7 @@ Typical charging receipts from:
 - EnBW
 - Aral Pulse
 - Shell Recharge
+- chargeON (Switzerland)
 - MOVE
 - evpass
 
