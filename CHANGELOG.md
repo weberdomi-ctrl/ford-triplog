@@ -3,6 +3,7 @@
 ## Unreleased (2027.1.0)
 
 ### Added
+- Receipt profile for chargeON (Switzerland, for example AMAG Energy charging parks).
 - Options → Manage trips: recalculate trip energy and consumption with a corrected battery capacity, or delete trips in a date range; both can be undone in the panel's change log (#134).
 
 ### Changed

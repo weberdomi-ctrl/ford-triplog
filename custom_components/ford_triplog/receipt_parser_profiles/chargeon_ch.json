@@ -1,0 +1,149 @@
+{
+  "schema": 1,
+  "profile_id": "chargeon_ch_receipt_v1",
+  "name": "chargeON Schweiz Quittung",
+  "version": "1.0",
+  "country": "CH",
+  "status": "tested",
+  "tested_with_real_receipt": true,
+  "priority": 110,
+  "match_threshold": 0.75,
+  "match": {
+    "required_contains": [
+      "chargeON",
+      "Quittung",
+      "Freischaltpreis"
+    ],
+    "optional_contains": [
+      "autoSense AG",
+      "Verbrauchspreis",
+      "Evse-ID",
+      "Transaktionsnummer"
+    ]
+  },
+  "fields": {
+    "merchant": {
+      "method": "fixed",
+      "value": "chargeON"
+    },
+    "provider": {
+      "method": "fixed",
+      "value": "chargeON"
+    },
+    "billing_platform": {
+      "method": "fixed",
+      "value": "chargeON"
+    },
+    "receipt_datetime": {
+      "patterns": [
+        "^Ausgabedatum\\s*(\\d{2}\\.\\d{2}\\.\\d{4})\\s*[-–—]?\\s*(\\d{2}:\\d{2})"
+      ],
+      "join_groups": true,
+      "join_separator": " ",
+      "transform": "datetime_dmy4_space"
+    },
+    "charging_start": {
+      "patterns": [
+        "^Start\\s*(\\d{2}\\.\\d{2}\\.\\d{4})\\s*[-–—]?\\s*(\\d{2}:\\d{2})"
+      ],
+      "join_groups": true,
+      "join_separator": " ",
+      "transform": "datetime_dmy4_space",
+      "required": true
+    },
+    "charging_end": {
+      "patterns": [
+        "^Ende\\s*(\\d{2}\\.\\d{2}\\.\\d{4})\\s*[-–—]?\\s*(\\d{2}:\\d{2})"
+      ],
+      "join_groups": true,
+      "join_separator": " ",
+      "transform": "datetime_dmy4_space"
+    },
+    "duration_seconds": {
+      "patterns": [
+        "^Dauer\\s*(\\d{1,2}:\\d{2}:\\d{2})"
+      ],
+      "transform": "duration_hhmmss"
+    },
+    "energy_kwh": {
+      "patterns": [
+        "^Anzahl\\s*\\(\\s*kWh\\s*\\)\\s*([\\d.,]+)\\s*kWh"
+      ],
+      "transform": "decimal",
+      "required": true
+    },
+    "price_per_kwh": {
+      "patterns": [
+        "^Preis\\s*/\\s*kWh\\s*CHF\\s*([\\d.,]+)"
+      ],
+      "transform": "decimal"
+    },
+    "energy_cost": {
+      "patterns": [
+        "^Verbrauchspreis\\s*CHF\\s*([\\d.,']+)"
+      ],
+      "transform": "decimal"
+    },
+    "session_fee": {
+      "patterns": [
+        "^Freischaltpreis\\s*CHF\\s*([\\d.,']+)"
+      ],
+      "transform": "decimal"
+    },
+    "time_fee": {
+      "patterns": [
+        "^Zeitgeb(?:ü|u|ue)hr\\s*CHF\\s*([\\d.,']+)"
+      ],
+      "transform": "decimal"
+    },
+    "blocking_fee": {
+      "patterns": [
+        "^Inaktivit(?:ä|a|ae)tsgeb(?:ü|u|ue)hr\\s*CHF\\s*([\\d.,']+)"
+      ],
+      "transform": "decimal"
+    },
+    "vat": {
+      "patterns": [
+        "^In[kK][lI1]\\.?\\s*MwSt\\.?\\s*\\([^)\\n]*\\)\\s*CHF\\s*([\\d.,']+)"
+      ],
+      "transform": "decimal"
+    },
+    "total": {
+      "patterns": [
+        "^Total\\s*CHF\\s*([\\d.,']+)"
+      ],
+      "transform": "decimal",
+      "required": true
+    },
+    "currency": {
+      "method": "fixed",
+      "value": "CHF"
+    },
+    "evse_id": {
+      "patterns": [
+        "^Evse-ID\\s*([A-Z]{2}\\*[^\\s]+)"
+      ],
+      "transform": [
+        "remove_whitespace",
+        "upper"
+      ]
+    },
+    "session_id": {
+      "patterns": [
+        "^Transaktionsnummer\\s*(\\d+)"
+      ]
+    },
+    "station": {
+      "patterns": [
+        "^Adresse[ \\t]*\\r?\\n([^\\r\\n]+)\\r?\\n([^\\r\\n]+)"
+      ],
+      "join_groups": true,
+      "join_separator": ", ",
+      "transform": [
+        "strip",
+        "collapse_whitespace"
+      ],
+      "required": true
+    }
+  }
+}
