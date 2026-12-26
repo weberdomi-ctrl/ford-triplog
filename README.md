@@ -39,13 +39,25 @@ loaded vehicles.
 Ford Connect is the recommended vehicle data source. Compatible FordPass
 entities and other entity-based vehicle sources can be used where available.
 
-All data is stored locally inside Home Assistant.
+## 🔒 Your trips stay with you
 
-No cloud backend.
+An online trip logbook gives another company a complete record of your
+movements. Ford Triplog keeps trips, routes, charging sessions, costs and
+receipts in a database inside your own Home Assistant: no Triplog account, no
+Triplog cloud, no tracking.
 
-No external database.
+Some features ask external services, and only for what they need:
 
-Your data always remains under your control.
+| Feature | Service | What is sent | When |
+|---|---|---|---|
+| Addresses | OpenStreetMap Nominatim | Position of the trip start, trip end and charge | Always |
+| Map in the panel | jsDelivr, OpenFreeMap, swisstopo (aerial imagery) | Requested map section, IP address of your browser | While the map is shown |
+| Outside temperature and elevation | Open-Meteo | Rounded position (about 1 km and 100 m) | Off by default |
+| Route smoothing | Your OSRM server | Route points | Off by default |
+| Receipt recognition | Your OCR service | Receipt file | Off by default |
+
+Your vehicle still sends its data to the manufacturer, with or without Ford
+Triplog. Details: [Privacy](docs/privacy.md).
 
 ------------------------------------------------------------------------
 
