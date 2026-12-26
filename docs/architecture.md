@@ -679,7 +679,10 @@ Home Assistant. Ford Triplog does not use a separate Triplog cloud backend.
 External communication can still occur when a configured feature requires it:
 
 - The selected vehicle integration communicates with its vehicle/backend.
-- Reverse geocoding can send coordinates to OpenStreetMap Nominatim.
+- Reverse geocoding sends the position of trip starts, trip ends and charges to
+  OpenStreetMap Nominatim.
+- The panel map loads its library and map tiles in the browser.
+- Open-Meteo receives rounded positions when the user enables it.
 - OpenStreetMap charging databases can be downloaded on request.
 - OSRM receives route coordinates when the user enables an OSRM service.
 - OCR receives receipt content when the user enables and runs an OCR service.

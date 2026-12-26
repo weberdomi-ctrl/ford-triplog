@@ -7,6 +7,7 @@
 - Options → Manage trips: recalculate trip energy and consumption with a corrected battery capacity, or delete trips in a date range; both can be undone in the panel's change log (#134).
 
 ### Changed
+- Documentation: the README and `docs/privacy.md` list every external service and what it receives. Address lookups for trips and charges at OpenStreetMap Nominatim are now described correctly.
 - The battery level at the end of a charge is the level when charging ended. FordPass reports the level at unplugging, which is lower after preheating.
 
 ### Fixed
