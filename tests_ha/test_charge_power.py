@@ -283,3 +283,32 @@ async def test_curve_is_closed_when_zero_kw_arrives_too_late(hass, car) -> None:
     assert curve["samples"][-1][1] == 0.0
     # 1 min at 68 kW + 30 min at 66 kW = 34.1 kWh, not just the first minute.
     assert summary["power_energy_kwh"] == pytest.approx(34.1, abs=0.6)
+
+
+async def test_curve_energy_replaces_the_soc_estimate(hass, car) -> None:
+    """A vehicle without its own energy value (JAC) uses the curve energy.
+
+    Shape of a real AC charge: about 9.6 kW for 3 h 26 min, 33 kWh.
+    """
+    car.state["soc"] = 11
+    await set_power(hass, 0)
+    _, runtime = await setup_vehicle(hass, car)
+
+    await charge_with_power(hass, car, [
+        (24, 0.0, 11), (60, 9.4, 12), (60, 9.6, 32), (60, 9.65, 52),
+        (26, 9.7, 72), (5, 0.0, 80),
+    ])
+    # The JAC reports COMPLETED briefly and then NONE.
+    await car.set(charging="COMPLETED")
+    await car.wait(20)
+    await car.set(charging="NONE")
+    await car.wait(400)
+
+    charge = (await runtime["history"].get_all_charges())[0]
+    assert charge["energy_source"] == "power_curve"
+    assert charge["energy_added_kwh"] == pytest.approx(32.85, abs=0.1)
+    summary = (
+        await runtime["coordinator"].storage.database.load_charge_power_summaries()
+    )[charge["charge_id"]]
+    # Waiting at 0 kW does not lower the average.
+    assert summary["power_average_kw"] == pytest.approx(9.57, abs=0.05)
