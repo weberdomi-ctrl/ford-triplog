@@ -103,6 +103,7 @@ def fake_coordinator(*, plug_entity="sensor.fordpass_example_elvehplug",
     c.waiting_for_last_charge = False
     c._parse_fordpass_datetime = Mock(side_effect=FakeDtUtil.parse_datetime)
     c._cancel_charge_start_soc_recheck = Mock()
+    c._vehicle_tracker_is_route_phone = Mock(return_value=False)
     c._read_vehicle_state = Mock(return_value={
         "charging": "NOT_PLUGGED_IN", "charging_soc": 80, "soc": 80,
         "latitude": 47.1, "longitude": 8.9,

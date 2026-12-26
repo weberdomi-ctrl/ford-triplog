@@ -591,6 +591,46 @@ class ChargeSessionMixin:
         charge.energy_added_kwh = energy_calculated
         charge.energy_source = "soc_calculated"
 
+    async def _async_correct_charge_position(self) -> None:
+        """Charge where the last trip ended when the vehicle position is a phone.
+
+        The phone used as vehicle position may have stayed at home while the
+        other person drove. The trip end is then taken from the phone that
+        travelled; with an unchanged odometer the vehicle charges there.
+        """
+        charge, trip = self.current_charge, self.last_completed_trip
+        if charge is None or trip is None or not self._vehicle_tracker_is_route_phone():
+            return
+        if not self._same_odometer(
+            {"odometer": trip.end_odometer}, self._read_vehicle_state()
+        ):
+            return
+        started = dt_util.parse_datetime(str(charge.start_time or ""))
+        trip_started = dt_util.parse_datetime(str(trip.start_time or ""))
+        if started is None or trip_started is None or started < trip_started:
+            return
+        position = {"latitude": trip.end_latitude, "longitude": trip.end_longitude}
+        if not self._moved_apart(
+            {"latitude": charge.start_latitude, "longitude": charge.start_longitude},
+            position,
+        ):
+            return
+        charge.start_latitude = trip.end_latitude
+        charge.start_longitude = trip.end_longitude
+        charge.start_address = trip.end_address
+        for name in ("id", "name", "brand", "operator", "network", "quality",
+                     "type", "distance_m"):
+            setattr(charge, f"charging_site_{name}", None)
+        for name in ("power_kw", "capacity", "connectors"):
+            setattr(charge, f"charging_site_{name}", [])
+        if not await self.charging_location_resolver.async_apply_user_location(charge):
+            self._apply_charging_site(await self._get_charging_site(position))
+        await self.storage.save_current_charge(charge.to_dict())
+        _LOGGER.info(
+            "Charging position of %s corrected to the end of trip %s",
+            charge.charge_id, trip.trip_id,
+        )
+
     async def start_charge(self):
         """Start charging session."""
 
@@ -668,7 +708,13 @@ class ChargeSessionMixin:
                 charging_site = await self._get_charging_site(state)
                 self._apply_charging_site(charging_site)
 
-            await self._try_link_charge_to_trip(state)
+            if self.trip_pause_data is None and self.current_trip is None:
+                await self._async_correct_charge_position()
+            await self._try_link_charge_to_trip({
+                **state,
+                "latitude": self.current_charge.start_latitude,
+                "longitude": self.current_charge.start_longitude,
+            })
             self._begin_external_meter(self.current_charge)
             self._begin_dynamic_price(self.current_charge)
 
@@ -747,7 +793,21 @@ class ChargeSessionMixin:
                 )
                 return
 
-            address = await self._get_address(state)
+            address = None
+            if (
+                self._vehicle_tracker_is_route_phone()
+                and charge.start_latitude is not None
+                and charge.start_longitude is not None
+            ):
+                # The vehicle does not move while charging; the phone does.
+                state = {
+                    **state,
+                    "latitude": charge.start_latitude,
+                    "longitude": charge.start_longitude,
+                }
+                address = charge.start_address
+            if address is None:
+                address = await self._get_address(state)
 
             end_soc = charge.completion_soc
             if end_soc is None:

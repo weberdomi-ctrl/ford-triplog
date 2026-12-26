@@ -210,6 +210,9 @@ class SmartTripMixin:
                 await self._apply_trace_start_correction(self.current_trip)
 
             await self._finalize_trip(end_state)
+            if self.current_charge is not None:
+                async with self._charge_lock:
+                    await self._async_correct_charge_position()
 
             self.trip_pause_time = None
             self.trip_end_time = None
