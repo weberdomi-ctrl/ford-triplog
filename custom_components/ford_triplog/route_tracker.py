@@ -197,6 +197,10 @@ class FordTriplogRouteTracker:
             and self.secondary_tracker_entity != self.device_tracker_entity
         )
 
+    def paired_phone_entities(self) -> list[str]:
+        """Both route phones when a primary and a secondary are configured."""
+        return self._source_entities() if self._uses_two_trackers() else []
+
     def _source_entities(self) -> list[str]:
         """Return configured source entities."""
 

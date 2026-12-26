@@ -154,6 +154,14 @@ class SmartTripMixin:
                 fresh_gps_state,
             )
 
+            # Temperature and elevation were read at the first end position.
+            if self.climate_tracker is not None and self._moved_apart(
+                parking_end_state, end_state
+            ):
+                end_state["climate"] = await self.climate_tracker.async_end_snapshot(
+                    end_state.get("latitude"), end_state.get("longitude")
+                )
+
             # After the existing Smart Trip timeout and FordPass GPS wait,
             # reconcile the saved parking fix for the NEXT trip. A fresh,
             # plausible vehicle position wins; if REST is still stale, a

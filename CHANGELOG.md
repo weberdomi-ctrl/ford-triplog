@@ -9,6 +9,7 @@
 - The battery level at the end of a charge is the level when charging ended. FordPass reports the level at unplugging, which is lower after preheating.
 
 ### Fixed
+- Vehicles without their own GPS that use a phone as vehicle position: when the other person drives and that phone stays at home, the trip now ends where the driving phone is, and its route is kept.
 - Times and battery levels corrected with *Repair charge* were replaced by the FordPass values at the next start of Home Assistant.
 - The panel showed a charging time of 0 min and one interruption too many when the vehicle stayed plugged in after charging.
 - The end of a charge is reported in local time like its start (sensor attributes `end_time` used UTC).
