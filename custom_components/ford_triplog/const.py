@@ -63,6 +63,12 @@ LAST_JOURNEY_FILE: Final = "last_journey.json"
 METADATA_FILE: Final = "metadata.json"
 METADATA_SCHEMA_VERSION: Final = 1
 RECEIPTS_DIR: Final = "receipts"
+# External OCR service, stored per vehicle in the config entry.
+CONF_OCR_ENABLED: Final = "ocr_enabled"
+CONF_OCR_URL: Final = "ocr_url"
+CONF_OCR_API_KEY: Final = "ocr_api_key"
+CONF_OCR_TIMEOUT: Final = "ocr_timeout"
+
 RECEIPT_MAX_SIZE_BYTES: Final = 20 * 1024 * 1024
 
 #

@@ -227,6 +227,15 @@ Additional providers can be supported through custom parser profiles.
 
 # Troubleshooting
 
+## The Android app returns to the start page after choosing a file
+
+Turn off **Always show first view on launch** in the settings of the Home
+Assistant companion app. Otherwise the app can open the start page when it
+returns from the file picker, and the receipt form is lost.
+
+The app offers no camera in file fields. Take the photo first and then choose
+it, or open Home Assistant in Chrome.
+
 ## Connection failed
 
 Verify:

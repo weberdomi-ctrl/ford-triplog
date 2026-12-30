@@ -4,6 +4,7 @@ from asyncio import Lock
 from datetime import date, timedelta
 from math import isfinite
 import hashlib
+import logging
 from pathlib import Path
 
 import voluptuous as vol
@@ -21,13 +22,27 @@ from .const import BUILD, CONF_ODOMETER, CONF_SOC, CONF_TRACKER, DOMAIN
 from .coordinator_charge_power import charge_power_value, summarize_charge_power
 from .journey import build_pause_id
 from .location_label import short_location
+from .ocr_client import FordTriplogOCRError
+from .receipt_values import (
+    async_apply_receipt_values,
+    ocr_client,
+    ocr_enabled,
+    receipt_proposal,
+)
 from .route_history import async_build_route_feature_collection
 from .repairs import RepairError, TripRepairs
 from .utils import format_address_short
 
 _PANEL_PATH = "ford-triplog-logbook"
+_LOGGER = logging.getLogger(__name__)
+
 _SCRIPT_PATH = "/ford_triplog/logbook.js"
 _API_REGISTERED = "_logbook_api_registered"
+
+
+def _ocr_enabled(hass, entry_id) -> bool:
+    entry = hass.config_entries.async_get_entry(entry_id) if entry_id else None
+    return entry is not None and ocr_enabled(entry)
 
 
 def _vehicles(hass):
@@ -399,6 +414,7 @@ async def async_logbook(hass, connection, msg):
         "entry_id": entry_id,
         "date": selected_date.isoformat(),
         "journeys": journeys,
+        "ocr_enabled": _ocr_enabled(hass, entry_id),
         "rows": [row for _, row in sorted(rows, key=lambda item: item[0])],
     })
 
@@ -464,12 +480,95 @@ async def async_attach_receipt(hass, connection, msg):
             if await runtime["charge_manager"].async_get_charge(charge_id) is None:
                 connection.send_error(msg["id"], "not_found", "Charging session is unavailable")
                 return
-            await runtime["receipt_storage"].async_import(
+            receipt = await runtime["receipt_storage"].async_import(
                 uploaded_path, target_type="charge", target_id=charge_id,
                 original_name=uploaded_path.name,
             )
     except (HomeAssistantError, OSError, ValueError) as error:
         connection.send_error(msg["id"], "receipt_import_failed", str(error))
+        return
+    connection.send_result(msg["id"], {
+        "receipt_id": receipt["receipt_id"], "ocr_enabled": _ocr_enabled(hass, entry_id),
+    })
+
+
+async def _receipt_and_charge(hass, connection, msg):
+    """Return runtime, receipt and its charge, or None after an error."""
+    if msg["entry_id"] not in _vehicles(hass):
+        connection.send_error(msg["id"], "not_found", "Vehicle is unavailable")
+        return None
+    runtime = hass.data[DOMAIN][msg["entry_id"]]
+    receipt = await runtime["receipt_storage"].async_get(msg["receipt_id"])
+    if receipt is None or receipt.get("target_type") != "charge":
+        connection.send_error(msg["id"], "not_found", "Receipt is unavailable")
+        return None
+    charge = await runtime["charge_manager"].async_get_charge(receipt["target_id"])
+    if charge is None:
+        connection.send_error(msg["id"], "not_found", "Charging session is unavailable")
+        return None
+    return runtime, receipt, charge
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): "ford_triplog/logbook/analyze_receipt",
+    vol.Required("entry_id"): str,
+    vol.Required("receipt_id"): vol.All(str, vol.Length(min=1)),
+})
+@websocket_api.async_response
+async def async_analyze_receipt(hass, connection, msg):
+    """Read a stored receipt with OCR and return the values to review."""
+    found = await _receipt_and_charge(hass, connection, msg)
+    if found is None:
+        return
+    runtime, _, charge = found
+    try:
+        receipt = await runtime["receipt_storage"].async_analyze(
+            msg["receipt_id"],
+            ocr_client(hass, hass.config_entries.async_get_entry(msg["entry_id"])),
+        )
+    except (FordTriplogOCRError, HomeAssistantError, OSError, RuntimeError, ValueError) as error:
+        _LOGGER.warning(
+            "Receipt OCR from the panel failed: receipt_id=%s error=%s",
+            msg["receipt_id"], error,
+        )
+        connection.send_error(msg["id"], "ocr_failed", str(error))
+        return
+    connection.send_result(
+        msg["id"], receipt_proposal(runtime["charge_manager"], charge, receipt)
+    )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): "ford_triplog/logbook/apply_receipt",
+    vol.Required("entry_id"): str,
+    vol.Required("receipt_id"): vol.All(str, vol.Length(min=1)),
+    vol.Required("energy_kwh"): vol.Any(None, vol.Coerce(float)),
+    vol.Required("cost_total"): vol.Any(None, vol.Coerce(float)),
+    vol.Required("currency"): vol.Match(r"[A-Z]{3}$"),
+})
+@websocket_api.async_response
+async def async_apply_receipt(hass, connection, msg):
+    """Apply reviewed receipt values to the charge of the receipt."""
+    for value in (msg["energy_kwh"], msg["cost_total"]):
+        if value is not None and (not isfinite(value) or value < 0):
+            connection.send_error(msg["id"], "invalid_format", "Check energy and total")
+            return
+    found = await _receipt_and_charge(hass, connection, msg)
+    if found is None:
+        return
+    runtime, receipt, charge = found
+    try:
+        result = await async_apply_receipt_values(
+            runtime["charge_manager"], runtime["receipt_storage"], receipt, charge,
+            energy=msg["energy_kwh"], total=msg["cost_total"], currency=msg["currency"],
+        )
+    except (HomeAssistantError, OSError, RuntimeError, ValueError) as error:
+        connection.send_error(msg["id"], "archive_failed", str(error))
+        return
+    if not result.updated:
+        connection.send_error(msg["id"], "archive_failed", "Charging session could not be saved")
         return
     connection.send_result(msg["id"])
 
@@ -1040,6 +1139,8 @@ async def async_register_logbook(hass: HomeAssistant) -> None:
             websocket_api.async_register_command(hass, async_logbook)
             websocket_api.async_register_command(hass, async_logbook_route)
             websocket_api.async_register_command(hass, async_attach_receipt)
+            websocket_api.async_register_command(hass, async_analyze_receipt)
+            websocket_api.async_register_command(hass, async_apply_receipt)
             websocket_api.async_register_command(hass, async_edit_charge)
             websocket_api.async_register_command(hass, async_charge_power)
             websocket_api.async_register_command(hass, async_statistics)
