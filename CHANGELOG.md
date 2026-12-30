@@ -12,6 +12,7 @@
 - The battery level at the end of a charge is the level when charging ended. FordPass reports the level at unplugging, which is lower after preheating.
 
 ### Fixed
+- Attaching a receipt in the panel, or to a break in the options, from the Home Assistant app for Android: the file field now also names the file types, like the other receipt fields.
 - The charging time was too short when FordPass moved the end of a charge from unplugging back to the end of charging: the time until unplugging was subtracted a second time. Existing charges show the correct time as well.
 - A discarded trip without driving (0 km) was recovered again at every restart of Home Assistant until the next drive.
 - Vehicles without their own GPS that use a phone as vehicle position: when the other person drives and that phone stays at home, the trip now ends where the driving phone is, and its route is kept. A charge after such a trip gets the same position, so the home tariff no longer applies away from home.
