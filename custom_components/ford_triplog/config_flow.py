@@ -3679,7 +3679,10 @@ class FordTriplogOptionsFlow(OptionsFlow):
                         CONF_RECEIPT_FILE,
                     ): selector.FileSelector(
                         selector.FileSelectorConfig(
-                            accept=".pdf,.png,.jpg,.jpeg,.webp"
+                            accept=(
+                                ".pdf,.jpg,.jpeg,.png,.webp,"
+                                "application/pdf,image/jpeg,image/png,image/webp"
+                            )
                         )
                     ),
                     vol.Optional(
