@@ -4,6 +4,7 @@
 
 ### Added
 - Charging curve for vehicles of the JAC connector that provide a charging power sensor (kW). The energy of the charge then comes from the curve instead of the battery level.
+- Panel: a receipt attached under **Costs and receipts** is read with OCR right away (if OCR is switched on). Energy, total and currency are shown for review and only stored after **Apply**. Receipts attached earlier can be read there as well (#110).
 - Receipt profile for chargeON (Switzerland, for example AMAG Energy charging parks).
 - Options → Manage trips: recalculate trip energy and consumption with a corrected battery capacity, or delete trips in a date range; both can be undone in the panel's change log (#134).
 
