@@ -191,6 +191,7 @@ def ensure_views(db: sqlite3.Connection) -> None:
             json_extract(ch.data, '$.start_time') AS start_time,
             json_extract(ch.data, '$.end_time') AS end_time,
             json_extract(ch.data, '$.completion_time') AS completion_time,
+            json_extract(ch.data, '$.detected_end_time') AS detected_end_time,
             CAST(json_extract(ch.data, '$.pause_duration_seconds') AS REAL)
                 AS pause_duration_seconds,
             substr(json_extract(ch.data, '$.start_time'), 1, 10) AS day,
@@ -774,7 +775,8 @@ def period_charges(
     where, params = _charge_where(vehicle_id, prefix)
     cursor = db.execute(
         f"""
-        SELECT charge_id, start_time, end_time, completion_time, pause_duration_seconds,
+        SELECT charge_id, start_time, end_time, completion_time, detected_end_time,
+            pause_duration_seconds,
             start_soc, end_soc, energy_kwh, billed_kwh, cost_total, currency,
             {_CHARGE_PLACE} AS place, is_dc, charging_type, site_name, provider,
             site_power_kw, latitude, longitude, address, city,

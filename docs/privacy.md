@@ -12,7 +12,7 @@ Ford Triplog does not operate a cloud service and does not require an external a
 
 Ford Triplog follows a local-first approach.
 
-All processing is performed inside Home Assistant, including:
+Recording and evaluation are performed inside Home Assistant, including:
 
 - Trip recording
 - Charging session recording
@@ -48,22 +48,38 @@ All data is stored locally.
 
 ---
 
+# External Services at a Glance
+
+| Feature | Service | What is sent | When |
+|---|---|---|---|
+| Addresses | OpenStreetMap Nominatim | Position of the trip start, trip end and charge | Always |
+| Map in the panel | jsDelivr, OpenFreeMap, swisstopo (aerial imagery) | Requested map section, IP address of your browser | While the map is shown |
+| Outside temperature and elevation | Open-Meteo | Rounded position (about 1 km and 100 m) | Off by default |
+| Older trips: temperature and elevation | Open-Meteo | Rounded positions and date ranges | Only when you call the service |
+| Charging site database | Overpass API (OpenStreetMap) | Country code | Only when you download it |
+| Route smoothing | The OSRM server you configure | Route points | Off by default |
+| Receipt recognition | The OCR service you configure | Receipt file | Off by default |
+
+As with every request on the internet, these services also see your IP
+address. The sections below describe the details.
+
+---
+
 # What Ford Triplog Does NOT Upload
 
-Ford Triplog never uploads:
+There is no Ford Triplog cloud service, so nothing is uploaded to the
+developer. Ford Triplog does not send these to anyone:
 
-- Trip history
-- Charging history
-- Driving statistics
-- Charging statistics
-- Charging locations
-- Home address
-- Workplace address
-- User-defined charging locations
-- Receipt documents
+- Trip, charging and Journey history
+- Driving, charging and cost statistics
+- VIN, registration number or vehicle documents
+- User-defined places and charging locations
 - Generated CSV exports
 
-There is no Ford Triplog cloud service.
+Single positions are sent for address lookups, see
+[Reverse Geocoding](#reverse-geocoding). Route points and receipts leave Home
+Assistant only if you enable OSRM or OCR, and then go to the server you
+configure.
 
 ---
 
@@ -113,17 +129,35 @@ services.
 
 # Reverse Geocoding
 
-If enabled, reverse geocoding may be used when no charging location can be identified.
+Ford Triplog stores a readable address for the start and end of a trip and for
+a charge. To get it, the position is sent to the public
+[Nominatim](https://nominatim.openstreetmap.org/) service of OpenStreetMap.
+This also applies to positions at home or at work. Correcting a position with
+*Repair trip* or *Repair charge* can trigger a lookup as well.
 
-Its purpose is to provide a readable address for a charging session.
+Each request contains one position with its exact coordinates and the
+identifier "HomeAssistant Ford Triplog". No VIN, time, battery level or other
+trip data is included.
 
-Reverse geocoding is only used as the lowest-priority fallback after:
+Address lookups can currently not be switched off. If Nominatim cannot be
+reached, trips and charges are still recorded.
 
-1. FordPass
-2. User Charging Locations
-3. OpenStreetMap Charging Database
+---
 
-Users who prefer to avoid reverse geocoding can instead create their own charging locations for frequently visited places.
+# OSRM Route Matching (optional)
+
+OSRM is off by default. When enabled, the recorded route points are sent to
+the OSRM server you configure. With a server in your own network, the route
+does not leave it. With a public OSRM server, its operator receives the
+route.
+
+---
+
+# OCR Receipt Recognition (optional)
+
+OCR is off by default. When enabled, a receipt is sent to the OCR service you
+configure. The Ford Triplog OCR service is meant to run in your own network
+and processes receipts there.
 
 ---
 
@@ -235,9 +269,10 @@ Trip history is stored locally inside Home Assistant.
 
 ## Does Ford Triplog know my home address?
 
-Only if you create a Home charging location or if reverse geocoding resolves your location.
-
-This information remains stored locally.
+Your Home Assistant installation does: it stores the addresses of your trips
+and charges. The developer of Ford Triplog does not receive them. To find an
+address, the position is sent to OpenStreetMap, see
+[Reverse Geocoding](#reverse-geocoding).
 
 ---
 
@@ -259,8 +294,9 @@ Only for:
 
 - FordPass communication
 - Downloading OpenStreetMap charging databases
-- Optional reverse geocoding
-- The map in the Triplog panel (see below)
+- Addresses of trips and charges (reverse geocoding)
+- The map in the Triplog panel
+- Optional: Open-Meteo, and OSRM or OCR if you use a server on the internet
 
 Normal trip recording, charging detection and statistics operate locally.
 
@@ -270,4 +306,4 @@ Normal trip recording, charging detection and statistics operate locally.
 
 Ford Triplog is designed around data minimisation and local processing.
 
-Because the integration does not operate a backend service or collect user data, all recorded information remains under the control of the Home Assistant user.
+Because the integration does not operate a backend service or collect user data, the recorded history remains under the control of the Home Assistant user.

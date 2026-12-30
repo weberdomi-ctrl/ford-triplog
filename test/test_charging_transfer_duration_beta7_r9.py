@@ -62,6 +62,48 @@ class ChargingDurationTests(unittest.TestCase):
         self.assertEqual(timing.charging_end_time(charge), charge["end_time"])
         self.assertEqual(timing.charging_duration_seconds(charge), 10800)
 
+    def test_end_moved_back_to_end_of_charging_by_fordpass(self):
+        """Live 26.12.2026: wallbox 3:02:00, Triplog showed 2:39:40."""
+        charge = {
+            "start_time": "2026-12-26T14:30:49+01:00",
+            "end_time": "2026-12-26T17:32:46.191980+01:00",
+            "completion_time": "2026-12-26T16:32:46.191980+00:00",
+            "detected_end_time": "2026-12-26T17:55:09.960463+01:00",
+            "pause_duration_seconds": 1337.19,
+        }
+        self.assertEqual(timing.charging_duration_seconds(charge), 10917)
+
+    def test_moved_end_keeps_earlier_interruptions(self):
+        charge = {
+            "start_time": "2026-12-26T14:00:00+01:00",
+            "end_time": "2026-12-26T17:00:00+01:00",
+            "completion_time": "2026-12-26T17:00:00+01:00",
+            "detected_end_time": "2026-12-26T18:00:00+01:00",
+            # 20 minutes between two charging phases, 60 until unplugging.
+            "pause_duration_seconds": 80 * 60,
+        }
+        self.assertEqual(timing.charging_duration_seconds(charge), 160 * 60)
+
+    def test_end_between_completion_and_unplugging(self):
+        charge = {
+            "start_time": "2026-12-26T14:00:00+01:00",
+            "end_time": "2026-12-26T17:30:00+01:00",
+            "completion_time": "2026-12-26T17:00:00+01:00",
+            "detected_end_time": "2026-12-26T18:00:00+01:00",
+            "pause_duration_seconds": 60 * 60,
+        }
+        self.assertEqual(timing.charging_duration_seconds(charge), 180 * 60)
+
+    def test_unchanged_end_still_subtracts_the_final_pause(self):
+        charge = {
+            "start_time": "2026-12-26T14:00:00+01:00",
+            "end_time": "2026-12-26T18:00:00+01:00",
+            "completion_time": "2026-12-26T17:00:00+01:00",
+            "detected_end_time": "2026-12-26T18:00:00+01:00",
+            "pause_duration_seconds": 60 * 60,
+        }
+        self.assertEqual(timing.charging_duration_seconds(charge), 180 * 60)
+
     def test_invalid_timestamps_are_safe(self):
         charge = {"start_time": "invalid", "end_time": "invalid"}
         self.assertIsNone(timing.charging_duration_seconds(charge))

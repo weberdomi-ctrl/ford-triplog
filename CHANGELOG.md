@@ -4,13 +4,17 @@
 
 ### Added
 - Charging curve for vehicles of the JAC connector that provide a charging power sensor (kW). The energy of the charge then comes from the curve instead of the battery level.
+- Panel: a receipt attached under **Costs and receipts** is read with OCR right away (if OCR is switched on). Energy, total and currency are shown for review and only stored after **Apply**. Receipts attached earlier can be read there as well (#110).
 - Receipt profile for chargeON (Switzerland, for example AMAG Energy charging parks).
 - Options → Manage trips: recalculate trip energy and consumption with a corrected battery capacity, or delete trips in a date range; both can be undone in the panel's change log (#134).
 
 ### Changed
+- Documentation: the README and `docs/privacy.md` list every external service and what it receives. Address lookups for trips and charges at OpenStreetMap Nominatim are now described correctly.
 - The battery level at the end of a charge is the level when charging ended. FordPass reports the level at unplugging, which is lower after preheating.
 
 ### Fixed
+- Attaching a receipt in the panel, or to a break in the options, from the Home Assistant app for Android: the file field now also names the file types, like the other receipt fields.
+- The charging time was too short when FordPass moved the end of a charge from unplugging back to the end of charging: the time until unplugging was subtracted a second time. Existing charges show the correct time as well.
 - A discarded trip without driving (0 km) was recovered again at every restart of Home Assistant until the next drive.
 - Vehicles without their own GPS that use a phone as vehicle position: when the other person drives and that phone stays at home, the trip now ends where the driving phone is, and its route is kept. A charge after such a trip gets the same position, so the home tariff no longer applies away from home.
 - *Repair charge*: a new position also updates the automatic zone tariff.

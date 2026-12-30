@@ -35,6 +35,9 @@ const elementName = "ford-triplog-logbook";
 // One color per drive, shared by the timeline and the map.
 const TRIP_COLORS = ["#ff304f", "#2f7ff5", "#f59f00", "#12b886", "#ae3ec9", "#00a2c7", "#e8590c", "#5c7cfa"];
 const LIVE_REFRESH_MS = 60000;
+// With the MIME types: the file picker of the Home Assistant app for Android
+// does not work reliably with file extensions only.
+const RECEIPT_TYPES = ".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp";
 const ICONS = {
   trip: "mdi:car",
   charge: "mdi:ev-station",
@@ -201,9 +204,11 @@ const STYLE = `
   .empty { background: var(--tl-card); border: 1px dashed var(--tl-line); border-radius: var(--tl-radius);
     padding: 2rem 1rem; text-align: center; color: var(--tl-muted); }
   form { margin: .6rem 0 0; padding: .8rem; border-radius: 10px; background: var(--tl-soft);
-    display: grid; gap: .6rem; cursor: default; }
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; cursor: default; }
+  form input, form button { max-width: 100%; box-sizing: border-box; }
+  form > button { justify-self: start; white-space: normal; overflow-wrap: anywhere; text-align: left; }
   form h2 { font-size: .95rem; }
-  label { display: grid; gap: .25rem; font-size: .9rem; }
+  label { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; font-size: .9rem; }
   .segmented { display: inline-flex; border: 1px solid var(--tl-line); border-radius: 8px; overflow: hidden; }
   .segmented button { border: 0; border-radius: 0; min-height: 36px; }
   .segmented button + button { border-left: 1px solid var(--tl-line); }
@@ -1357,6 +1362,7 @@ class FordTriplogLogbook extends HTMLElement {
       this.assignTripColors(data.rows);
       this.renderSummary(data.rows);
       this.dayRows = data.rows;
+      this.ocrEnabled = Boolean(data.ocr_enabled);
       this.renderTimeline(data.rows);
       this.renderMapCard(data);
       this.hasLive = data.rows.some((row) => row.live);
@@ -2100,7 +2106,74 @@ class FordTriplogLogbook extends HTMLElement {
     const response = await this._hass.fetchWithAuth("/api/file_upload", { method: "POST", body });
     if (!response.ok) throw new Error(this.t("Receipt upload failed.", "Beleg konnte nicht hochgeladen werden."));
     const { file_id } = await response.json();
-    await this._hass.callWS({ type: "ford_triplog/logbook/attach_receipt", entry_id, charge_id, file_id });
+    return this._hass.callWS({ type: "ford_triplog/logbook/attach_receipt", entry_id, charge_id, file_id });
+  }
+
+  // Read a stored receipt with OCR, then review the values before they are
+  // applied. The receipt itself is already saved: closing keeps it attached.
+  async readReceipt(row, container, receipt_id) {
+    const entry_id = this.vehicle.value;
+    const box = element("form");
+    box.addEventListener("click", (event) => event.stopPropagation());
+    box.addEventListener("submit", (event) => event.preventDefault());
+    const status = element("p", this.t("Reading receipt…", "Beleg wird gelesen…"));
+    status.setAttribute("role", "status");
+    box.append(element("h2", this.t("Receipt values", "Belegwerte")), status);
+    container.querySelector("form")?.remove();
+    container.append(box);
+    const close = () => {
+      const actions = element("div", null, "actions");
+      actions.append(this.button(this.t("Close", "Schliessen"), () => { box.remove(); void this.load(); }));
+      box.append(actions);
+    };
+
+    let values;
+    try {
+      values = await this._hass.callWS({ type: "ford_triplog/logbook/analyze_receipt", entry_id, receipt_id });
+    } catch (error) {
+      status.textContent = this.t(
+        "The receipt is attached, but it could not be read:",
+        "Der Beleg ist angehängt, konnte aber nicht gelesen werden:",
+      ) + ` ${error.message ?? String(error)}`;
+      close();
+      return;
+    }
+    if (!box.isConnected) return;
+    if (!values.recognized) {
+      status.textContent = this.t(
+        "The receipt is attached, but no energy or amount was recognized. A receipt profile can be created in the Triplog options.",
+        "Der Beleg ist angehängt, aber es wurden weder Energie noch Betrag erkannt. Ein Belegprofil lässt sich in den Triplog-Einstellungen erstellen.",
+      );
+      close();
+      return;
+    }
+
+    const { form, finish } = this.form(container, this.t("Check receipt values", "Belegwerte prüfen"), async (input) => {
+      const energy = input.get("energy_kwh");
+      const total = input.get("cost_total");
+      const currency = input.get("currency").trim().toUpperCase();
+      if (!/^[A-Z]{3}$/.test(currency)) {
+        throw new Error(this.t("Enter a three-letter currency.", "Währung mit drei Buchstaben eingeben."));
+      }
+      await this._hass.callWS({
+        type: "ford_triplog/logbook/apply_receipt", entry_id, receipt_id, currency,
+        energy_kwh: energy === "" ? null : Number(energy),
+        cost_total: total === "" ? null : Number(total),
+      });
+    }, { submit: this.t("Apply", "Übernehmen"), cancel: this.t("Do not apply", "Nicht übernehmen"), onCancel: () => this.load() });
+    const source = [values.profile, values.station].filter(Boolean).join(" · ");
+    if (source) form.append(element("p", source));
+    field(form, "energy_kwh", this.t("Billed energy (kWh)", "Verrechnete Energie (kWh)"), "number", values.energy);
+    field(form, "cost_total", this.t("Total cost", "Gesamtkosten"), "number",
+      values.total == null ? null : Math.round(values.total * 100) / 100);
+    field(form, "currency", this.t("Currency", "Währung"), "text", values.currency).maxLength = 3;
+    if (values.parsed_total == null && values.total != null) {
+      form.append(element("p", this.t(
+        "There is no amount on the receipt. The total is the calculated or manually entered price; leave it unchanged to keep it that way.",
+        "Auf dem Beleg steht kein Betrag. Vorgeschlagen ist der berechnete oder von Hand eingetragene Preis. Unverändert lassen, damit das so bleibt.",
+      )));
+    }
+    finish();
   }
 
   isAdmin() {
@@ -2454,14 +2527,18 @@ class FordTriplogLogbook extends HTMLElement {
     this.repairLog.append(list);
   }
 
-  form(container, title, save) {
+  // save() may return false when it opens the next form itself.
+  form(container, title, save, labels = {}) {
     const form = element("form");
     form.append(element("h2", title));
     const error = element("p");
     error.setAttribute("role", "alert");
     const actions = element("div", null, "actions");
-    const submit = element("button", this.t("Save", "Speichern"), "primary");
-    const cancel = this.button(this.t("Cancel", "Abbrechen"), () => form.remove());
+    const submit = element("button", labels.submit ?? this.t("Save", "Speichern"), "primary");
+    const cancel = this.button(labels.cancel ?? this.t("Cancel", "Abbrechen"), () => {
+      form.remove();
+      labels.onCancel?.();
+    });
     actions.append(submit, cancel);
     form.addEventListener("click", (event) => event.stopPropagation());
     form.addEventListener("submit", async (event) => {
@@ -2470,8 +2547,7 @@ class FordTriplogLogbook extends HTMLElement {
       cancel.disabled = true;
       error.textContent = "";
       try {
-        await save(new FormData(form));
-        await this.load();
+        if (await save(new FormData(form)) !== false) await this.load();
       } catch (reason) {
         error.textContent = reason.message ?? String(reason);
         submit.disabled = false;
@@ -2514,8 +2590,15 @@ class FordTriplogLogbook extends HTMLElement {
           row.cost_total = total === "" ? null : Number(total);
           row.currency = currency;
         }
-        if (file?.size) await this.attachReceipt(entry_id, row.charge_id, file);
+        if (file?.size) {
+          const receipt = await this.attachReceipt(entry_id, row.charge_id, file);
+          if (receipt?.ocr_enabled) {
+            void this.readReceipt(row, container, receipt.receipt_id);
+            return false;
+          }
+        }
       }
+      return true;
     });
     if (row.pause_id) {
       field(form, "title", this.t("Title", "Titel"), "text", details.title);
@@ -2525,7 +2608,17 @@ class FordTriplogLogbook extends HTMLElement {
       location.placeholder = row.detected_location ?? "";
       field(form, "note", this.t("Note", "Notiz"), "text", details.note).maxLength = 2000;
     } else {
-      field(form, "receipt", this.t("Attach receipt", "Beleg anhängen"), "file").accept = ".pdf,.jpg,.jpeg,.png,.webp";
+      field(form, "receipt", this.t("Attach receipt", "Beleg anhängen"), "file").accept = RECEIPT_TYPES;
+      if (this.ocrEnabled) {
+        for (const receipt of row.receipts ?? []) {
+          const read = this.button(
+            `${this.t("Read values from", "Werte auslesen aus")} ${receipt.name}`,
+            () => this.readReceipt(row, container, receipt.id), "ghost",
+          );
+          read.prepend(icon("mdi:text-recognition"));
+          form.append(read);
+        }
+      }
     }
     field(form, "cost_total", this.t("Total cost", "Gesamtkosten"), "number", details.cost_total);
     field(form, "currency", this.t("Currency", "Währung"), "text", details.currency).maxLength = 3;

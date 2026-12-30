@@ -404,3 +404,35 @@ def test_charging_end_uses_the_local_offset() -> None:
     }
     assert charging_end_time(charge) == "2026-12-21T23:01:21+01:00"
     assert charging_duration_seconds(charge) == 20341
+
+
+async def test_panel_duration_after_fordpass_moved_the_end(hass, car) -> None:
+    """The time until unplugging is not subtracted twice (live 26.12.2026)."""
+    from custom_components.ford_triplog import statistics_views
+    from custom_components.ford_triplog.charge import Charge
+    from custom_components.ford_triplog.charging_duration import (
+        charging_duration_seconds,
+    )
+    from custom_components.ford_triplog.panel import _charge_details
+
+    _, runtime = await setup_vehicle(hass, car)
+    storage = runtime["coordinator"].storage
+    charge = {
+        **_charge("20261226T143052", "2026-12-26T14:30:49+01:00",
+                  "2026-12-26T17:32:46+01:00", 30.0, 11.36, "home_tariff"),
+        "completion_time": "2026-12-26T16:32:46+00:00",
+        "detected_end_time": "2026-12-26T17:55:10+01:00",
+        "pause_duration_seconds": 1341.0, "pause_count": 1,
+    }
+    assert await storage.save_charge(dict(charge))
+
+    details = _charge_details(Charge.from_dict(charge))
+    assert details["duration_seconds"] == 10917
+    assert details["resume_count"] == 0
+
+    import sqlite3
+    with sqlite3.connect(storage.database.db_path) as db:
+        rows = statistics_views.period_charges(
+            db, storage.database.vehicle_id, "2026-12"
+        )
+    assert [charging_duration_seconds(row) for row in rows] == [10917]

@@ -366,4 +366,4 @@ Since 2.7.0, the fixed home charging tariffs described above can be extended wit
 
 ## Charging in the Triplog panel
 
-The **Triplog** sidebar panel lists charges in the day timeline. A charge in progress appears as **Charging now** with its location, battery level from start to now and energy so far, and refreshes every minute. After it is saved to the history, **Costs and receipts** lets you change its total cost and attach or download receipts.
+The **Triplog** sidebar panel lists charges in the day timeline. A charge in progress appears as **Charging now** with its location, battery level from start to now and energy so far, and refreshes every minute. After it is saved to the history, **Costs and receipts** lets you change its total cost and attach or download receipts. With [OCR](ocr.md) switched on, an attached receipt is read right away: check energy, total and currency, then choose **Apply**. If the receipt shows no amount (for example a photo of a wallbox display), the total is calculated with your tariff. Receipts attached earlier can be read with **Read values from …**.
