@@ -35,6 +35,9 @@ const elementName = "ford-triplog-logbook";
 // One color per drive, shared by the timeline and the map.
 const TRIP_COLORS = ["#ff304f", "#2f7ff5", "#f59f00", "#12b886", "#ae3ec9", "#00a2c7", "#e8590c", "#5c7cfa"];
 const LIVE_REFRESH_MS = 60000;
+// With the MIME types: the file picker of the Home Assistant app for Android
+// does not work reliably with file extensions only.
+const RECEIPT_TYPES = ".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp";
 const ICONS = {
   trip: "mdi:car",
   charge: "mdi:ev-station",
@@ -2525,7 +2528,7 @@ class FordTriplogLogbook extends HTMLElement {
       location.placeholder = row.detected_location ?? "";
       field(form, "note", this.t("Note", "Notiz"), "text", details.note).maxLength = 2000;
     } else {
-      field(form, "receipt", this.t("Attach receipt", "Beleg anhängen"), "file").accept = ".pdf,.jpg,.jpeg,.png,.webp";
+      field(form, "receipt", this.t("Attach receipt", "Beleg anhängen"), "file").accept = RECEIPT_TYPES;
     }
     field(form, "cost_total", this.t("Total cost", "Gesamtkosten"), "number", details.cost_total);
     field(form, "currency", this.t("Currency", "Währung"), "text", details.currency).maxLength = 3;
