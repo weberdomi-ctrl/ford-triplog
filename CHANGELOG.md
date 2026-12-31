@@ -8,6 +8,7 @@
 - Options → Manage trips: recalculate trip energy and consumption with a corrected battery capacity, or delete trips in a date range; both can be undone in the panel's change log (#134).
 
 ### Changed
+- Battery capacity: the setting now explains which value plug-in hybrids need and accepts tenths of a kWh. Home Assistant shows a hint while a vehicle still uses the default of 77 kWh that nobody saved (#140).
 - Documentation: the README and `docs/privacy.md` list every external service and what it receives. Address lookups for trips and charges at OpenStreetMap Nominatim are now described correctly.
 - The battery level at the end of a charge is the level when charging ended. FordPass reports the level at unplugging, which is lower after preheating.
 

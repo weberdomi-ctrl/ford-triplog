@@ -710,7 +710,7 @@
           "smart_trip": "Włącz Smart Trip",
           "smart_trip_timeout": "Limit czasu Smart Trip (sekundy)",
           "charging_site_country": "Kraj bazy lokalizacji ładowania",
-          "battery_capacity_kwh": "Użyteczna pojemność akumulatora (kWh)",
+          "battery_capacity_kwh": "Pojemność akumulatora dla 0–100 % SOC (kWh)",
           "soh": "Stan zdrowia akumulatora (SOH)",
           "journey_home_zone": "Baza podróży",
           "journey_home_timeout_minutes": "Minimalny pobyt w bazie podróży",
@@ -725,7 +725,7 @@
           "smart_trip": "Krótkie postoje są automatycznie łączone w jeden przejazd.",
           "smart_trip_timeout": "Zalecane: 300 sekund (5 minut). Minimum: 30 sekund.",
           "charging_site_country": "Kraj aktualnie używanej bazy lokalizacji ładowania OpenStreetMap.",
-          "battery_capacity_kwh": "Użyteczna pojemność akumulatora pojazdu. Domyślnie: 77 kWh.",
+          "battery_capacity_kwh": "Energia między 0 a 100 % stanu naładowania zgłaszanego przez pojazd. W większości samochodów elektrycznych jest to pojemność użyteczna. Hybryda plug-in często zgłasza mniej niż 100 % przy pełnym i więcej niż 0 % przy pustym akumulatorze. Wtedy oblicz: energia użyteczna ÷ (pełny − pusty) × 100, na przykład 8,7 ÷ (81 − 17,5) × 100 = 13,7 kWh. Domyślnie: 77 kWh.",
           "journey_home_zone": "Strefa, której osiągnięcie może zakończyć podróż.",
           "journey_home_timeout_minutes": "Podróż kończy się dopiero po pozostaniu pojazdu w bazie podróży przez co najmniej ten czas. Wartość 0 kończy podróż natychmiast.",
           "journey_max_gap_hours": "Maksymalny czas między dwoma przejazdami przed rozpoczęciem nowej podróży. Wartość awaryjna, gdy nie można użyć bazy podróży.",
@@ -2179,6 +2179,12 @@
         "pause": "Postój",
         "charge": "Sesja ładowania"
       }
+    }
+  },
+  "issues": {
+    "battery_capacity_default": {
+      "title": "Sprawdź pojemność akumulatora pojazdu {vehicle}",
+      "description": "Ford Triplog używa dla pojazdu {vehicle} wartości domyślnej {capacity} kWh, ponieważ nie zapisano jeszcze pojemności. Jeśli akumulator jest inny, energia, zużycie i moc ładowania są błędne.\n\nOtwórz opcje Ford Triplog tego pojazdu, wybierz **Ustawienia ogólne**, sprawdź pojemność akumulatora i zapisz. Ta wskazówka zniknie, także jeśli {capacity} kWh jest poprawne."
     }
   }
 }
