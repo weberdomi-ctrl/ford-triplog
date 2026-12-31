@@ -193,7 +193,7 @@ async def setup_vehicle(hass: HomeAssistant, car: Car, **options):
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     assert result.get("step_id") == "new_vehicle", result
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {**VEHICLE, CONF_SMART_TRIP: False, **options},
+        result["flow_id"], {**VEHICLE, CONF_SMART_TRIP: True, **options},
     )
     assert result["type"] == "create_entry", result
     await hass.async_block_till_done()

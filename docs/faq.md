@@ -127,7 +127,9 @@ docs/smart_trip.md
 
 Yes.
 
-Simply disable it in the integration options.
+Switch off **Enable Smart Trip** in the general settings of the vehicle. Every
+stop with the ignition off then ends the trip. To keep merging only very short
+stops, lower the Smart Trip timeout instead (minimum 30 seconds).
 
 ---
 
