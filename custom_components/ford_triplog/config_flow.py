@@ -11195,7 +11195,7 @@ class FordTriplogOptionsFlow(OptionsFlow):
                     selector.NumberSelectorConfig(
                         min=1,
                         max=250,
-                        step=1,
+                        step=0.1,
                         mode=selector.NumberSelectorMode.BOX,
                     )
                 ),

@@ -731,7 +731,7 @@
           "smart_trip": "Enable Smart Trip",
           "smart_trip_timeout": "Smart Trip timeout (seconds)",
           "charging_site_country": "Charging location database country",
-          "battery_capacity_kwh": "Usable battery capacity (kWh)",
+          "battery_capacity_kwh": "Battery capacity for 0–100 % SOC (kWh)",
           "soh": "Battery state of health (SOH)",
           "journey_home_zone": "Journey base",
           "journey_home_timeout_minutes": "Minimum stay at journey base",
@@ -746,7 +746,7 @@
           "smart_trip": "Short intermediate stops are automatically combined into one trip.",
           "smart_trip_timeout": "Recommended: 300 seconds (5 minutes). Minimum: 30 seconds.",
           "charging_site_country": "Country of the currently used OpenStreetMap charging location database.",
-          "battery_capacity_kwh": "Usable battery capacity of the vehicle. Default: 77 kWh.",
+          "battery_capacity_kwh": "Energy between 0 and 100 % of the state of charge the vehicle reports. For most battery electric vehicles this is the usable capacity. A plug-in hybrid often reports less than 100 % when full and more than 0 % when empty. Then calculate: usable energy ÷ (full − empty) × 100, for example 8.7 ÷ (81 − 17.5) × 100 = 13.7 kWh. Default: 77 kWh.",
           "journey_home_zone": "Zone whose arrival can complete a journey.",
           "journey_home_timeout_minutes": "The journey is completed only after the vehicle remains at the journey base for at least this long. A value of 0 completes the journey immediately.",
           "journey_max_gap_hours": "Maximum time between two trips before a new journey starts. This is used as a fallback when no journey base can be used.",
@@ -2179,6 +2179,12 @@
         "pause": "Pause",
         "charge": "Charging session"
       }
+    }
+  },
+  "issues": {
+    "battery_capacity_default": {
+      "title": "Check the battery capacity of {vehicle}",
+      "description": "Ford Triplog calculates {vehicle} with the default of {capacity} kWh, because no capacity has been saved yet. If your battery is different, energy, consumption and charging power are wrong.\n\nOpen the Ford Triplog options of this vehicle, choose **General settings**, check the battery capacity and save. This hint then disappears, also if {capacity} kWh is correct."
     }
   }
 }
