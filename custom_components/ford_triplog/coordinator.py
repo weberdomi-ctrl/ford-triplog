@@ -75,6 +75,8 @@ from .charging_site_lookup import (
 )
 
 from .const import (
+    CONF_SMART_TRIP,
+    CONF_SMART_TRIP_TIMEOUT,
     CONF_BATTERY_CAPACITY,
     CONF_VEHICLE_ID,
     DEFAULT_BATTERY_CAPACITY_KWH,
@@ -247,9 +249,13 @@ class FordTriplogCoordinator(
             or DEFAULT_HOME_TARIFF_CURRENCY
         ).strip().upper()
 
-        self.smart_trip_timeout = int(
-        config.get("smart_trip_timeout", SMART_TRIP_TIMEOUT)
-)
+        # Without Smart Trip every ignition-off ends the trip: the pause is
+        # finalized right away. Entries without the switch keep merging.
+        self.smart_trip_timeout = (
+            int(config.get(CONF_SMART_TRIP_TIMEOUT, SMART_TRIP_TIMEOUT))
+            if config.get(CONF_SMART_TRIP, True)
+            else 0
+        )
 
 
         self.current_trip: Trip | None = None

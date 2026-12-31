@@ -3,13 +3,14 @@
 These tests pin today's behaviour before the coordinator is split into
 modules. They must pass unchanged before and after each refactoring step.
 
-Note: the coordinator does not read the ``smart_trip`` switch today; every
-ignition-off pauses the trip for ``smart_trip_timeout`` seconds (300 by
-default). The tests pin that behaviour.
+With Smart Trip, every ignition-off pauses the trip for ``smart_trip_timeout``
+seconds (300 by default). Without it, ignition-off ends the trip.
 """
 from __future__ import annotations
 
 import pytest
+
+from custom_components.ford_triplog.const import CONF_SMART_TRIP
 
 from .conftest import HOME, UZNACH, Car, setup_vehicle
 
@@ -72,3 +73,22 @@ async def test_resume_within_smart_trip_is_one_trip(hass, car) -> None:
     assert trips[0]["distance_km"] == pytest.approx(10.0)
     assert trips[0]["start_soc"] == 50
     assert trips[0]["end_soc"] == 46
+
+
+@pytest.mark.parametrize("stop", [20, 120])
+async def test_short_stop_without_smart_trip_is_two_trips(hass, car, stop) -> None:
+    """The switch was stored but ignored: short stops were always merged."""
+    _entry, runtime = await setup_vehicle(hass, car, **{CONF_SMART_TRIP: False})
+
+    await drive(car, km=6.0, soc_used=2, to=MIDWAY)
+    await car.wait(stop)
+    await drive(car, km=4.0, soc_used=2, to=UZNACH)
+    await car.wait(120)  # no Smart Trip timeout, only the wait for a fresh GPS
+
+    trips = sorted(
+        await runtime["history"].get_all_trips(), key=lambda trip: trip["start_time"]
+    )
+    assert [trip["distance_km"] for trip in trips] == pytest.approx([6.0, 4.0])
+    assert [(trip["start_soc"], trip["end_soc"]) for trip in trips] == [(50, 48), (48, 46)]
+    assert (trips[0]["end_latitude"], trips[0]["end_longitude"]) == MIDWAY
+    assert (trips[1]["end_latitude"], trips[1]["end_longitude"]) == UZNACH

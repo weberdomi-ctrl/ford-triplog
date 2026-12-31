@@ -87,9 +87,9 @@ A trip starts when:
 
 The trip remains active while the vehicle is driving.
 
-If the vehicle stops, Ford Triplog starts a configurable timeout.
+If the ignition is switched off, Ford Triplog starts a configurable timeout.
 
-If the vehicle starts moving again before the timeout expires, the journey continues as the same trip.
+If the ignition is switched on again before the timeout expires, the journey continues as the same trip.
 
 If the timeout expires, the trip is finalized and stored.
 
@@ -102,16 +102,22 @@ The timeout determines how long a stop may last before a trip is considered comp
 The default value is:
 
 ```
-180 seconds
+300 seconds
 ```
+
+The timeout can be set between 30 and 900 seconds in the general settings of
+the vehicle. A change applies to new trips.
+
+With Smart Trip switched off, every time the ignition is switched off ends the
+trip, however short the stop.
 
 Typical values:
 
 | Timeout | Behaviour |
 |----------|-----------|
 | 60 seconds | Only very short stops are merged |
-| 180 seconds | Recommended |
-| 300 seconds | Longer stops remain part of the same trip |
+| 180 seconds | Stops of up to 3 minutes are merged |
+| 300 seconds | Default |
 
 ---
 
@@ -171,7 +177,7 @@ Shopping duration:
 37 minutes
 ```
 
-With a timeout of 180 seconds:
+With a timeout of 300 seconds:
 
 ```
 Trip 1
