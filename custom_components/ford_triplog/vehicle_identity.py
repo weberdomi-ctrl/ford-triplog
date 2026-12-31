@@ -57,7 +57,10 @@ class FordTriplogVehicleIdentity:
 
 _SUPPORTED_PLUG_STATUS_SOURCES = {"fordconnect_query", "fordpass"}
 _SUPPORTED_CHARGE_LOG_SOURCES = {"fordpass"}
-_SUPPORTED_CHARGE_POWER_SOURCES = {"fordpass"}
+_SUPPORTED_CHARGE_POWER_SOURCES = {"fordpass", "jac_ha_connector"}
+# Names of the calculated charging power (kW) of the JAC connector. Its raw
+# value ``charge_power_raw`` has no unit, stays 0 and must not match.
+_JAC_CHARGE_POWER_TOKENS = ("ladeleistung", "chargingpower", "chargepower")
 
 
 def _registry_token(value: Any) -> str:
@@ -124,11 +127,33 @@ def _charge_log_candidate_score(entity_entry: Any) -> int:
     return score
 
 
-def _charge_power_candidate_score(entity_entry: Any) -> int:
-    """Return how likely one registry entity is the FordPass charging power.
+def _jac_charge_power_score(entity_entry: Any) -> int:
+    """Return how likely one JAC connector entity is the charging power."""
+    if getattr(entity_entry, "unit_of_measurement", None) not in ("kW", "W"):
+        return 0
+    for key, score in (
+        ("translation_key", 120),
+        ("unique_id", 110),
+        ("entity_id", 100),
+        ("original_name", 90),
+    ):
+        value = _registry_token(getattr(entity_entry, key, None))
+        if value.endswith(_JAC_CHARGE_POWER_TOKENS):
+            return score
+    return 0
 
-    FordPass exposes the current charging power in kW as ``elvehchargingpower``.
+
+def _charge_power_candidate_score(entity_entry: Any) -> int:
+    """Return how likely one registry entity is the charging power.
+
+    FordPass exposes the current charging power in kW as
+    ``elvehchargingpower``. The JAC connector calculates it from the charging
+    voltage and current.
     """
+    if str(getattr(entity_entry, "platform", "") or "").lower() == (
+        "jac_ha_connector"
+    ):
+        return _jac_charge_power_score(entity_entry)
     translation_key = _registry_token(
         getattr(entity_entry, "translation_key", None)
     )
@@ -235,7 +260,7 @@ def async_detect_vehicle_charge_power_entity(
     config: dict[str, Any],
     identity: FordTriplogVehicleIdentity | None = None,
 ) -> str | None:
-    """Auto-detect the optional FordPass charging power sensor (kW)."""
+    """Auto-detect the optional charging power sensor of the vehicle (kW)."""
     return _async_detect_vehicle_device_sensor(
         hass,
         config,
