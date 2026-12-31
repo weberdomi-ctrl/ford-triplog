@@ -710,7 +710,7 @@
           "smart_trip": "Smart Trip aktivieren",
           "smart_trip_timeout": "Smart-Trip-Timeout (Sekunden)",
           "charging_site_country": "Land der Ladeort-Datenbank",
-          "battery_capacity_kwh": "Nutzbare Akkukapazität (kWh)",
+          "battery_capacity_kwh": "Akkukapazität für 0–100 % Ladestand (kWh)",
           "soh": "Batteriezustand (SOH)",
           "journey_home_zone": "Tour-Basis",
           "journey_home_timeout_minutes": "Mindestaufenthalt an der Tour-Basis",
@@ -725,7 +725,7 @@
           "smart_trip": "Kurze Zwischenstopps werden automatisch zu einer Fahrt zusammengefasst.",
           "smart_trip_timeout": "Empfohlen: 300 Sekunden (5 Minuten). Mindestwert: 30 Sekunden.",
           "charging_site_country": "Land der aktuell verwendeten OpenStreetMap-Ladeort-Datenbank.",
-          "battery_capacity_kwh": "Die nutzbare Akkukapazität des Fahrzeugs. Standard: 77 kWh.",
+          "battery_capacity_kwh": "Energie zwischen 0 und 100 % des Ladestands, den das Fahrzeug meldet. Bei den meisten Elektroautos ist das die nutzbare Kapazität. Ein Plug-in-Hybrid meldet voll oft weniger als 100 % und leer mehr als 0 %. Dann rechnen: nutzbare Energie ÷ (voll − leer) × 100, zum Beispiel 8,7 ÷ (81 − 17,5) × 100 = 13,7 kWh. Standard: 77 kWh.",
           "journey_home_zone": "Zone, deren Erreichen eine Tour beenden kann.",
           "journey_home_timeout_minutes": "Die Tour wird erst beendet, wenn sich das Fahrzeug mindestens so lange in der Tour-Basis befindet. Bei 0 Minuten endet die Tour sofort.",
           "journey_max_gap_hours": "Maximale Zeit zwischen zwei Fahrten, bevor eine neue Tour begonnen wird. Dieser Wert dient als Fallback, wenn keine Tour-Basis verwendet werden kann.",
@@ -2179,6 +2179,12 @@
         "pause": "Pause",
         "charge": "Ladevorgang"
       }
+    }
+  },
+  "issues": {
+    "battery_capacity_default": {
+      "title": "Akkukapazität von {vehicle} prüfen",
+      "description": "Ford Triplog rechnet bei {vehicle} mit dem Standardwert von {capacity} kWh, weil noch keine Kapazität gespeichert wurde. Hat dein Akku eine andere Grösse, sind Energie, Verbrauch und Ladeleistung falsch.\n\nÖffne die Ford-Triplog-Optionen dieses Fahrzeugs, wähle **Allgemeine Einstellungen**, prüfe die Akkukapazität und speichere. Danach verschwindet dieser Hinweis, auch wenn {capacity} kWh stimmen."
     }
   }
 }

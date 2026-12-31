@@ -26,6 +26,10 @@ PLATFORMS: list[Platform] = [
     Platform.SELECT,
 ]
 
+from .battery_capacity_hint import (
+    async_remove_battery_capacity_hint,
+    async_update_battery_capacity_hint,
+)
 from .const import (
     CONF_BATTERY_CAPACITY,
     CONF_CHARGE_LOG,
@@ -642,6 +646,7 @@ async def async_setup_entry(
     )
 
     await async_register_logbook(hass)
+    async_update_battery_capacity_hint(hass, entry)
 
     _LOGGER.info(
         "Ford Triplog %s (build %s) initialized",
@@ -678,6 +683,7 @@ async def async_unload_entry(
     )
 
     if unload_ok:
+        async_remove_battery_capacity_hint(hass, entry)
         release_shared_entities_owner(hass, entry.entry_id)
         hass.data[DOMAIN].pop(
             entry.entry_id,

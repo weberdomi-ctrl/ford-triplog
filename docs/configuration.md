@@ -282,7 +282,9 @@ Available settings include:
 
 # Battery Capacity
 
-The usable battery capacity is used for SOC-based energy calculations.
+The battery capacity is used for SOC-based energy calculations. Enter the
+energy between 0 and 100 % of the state of charge (SOC) the vehicle reports.
+For most battery electric vehicles this is the usable capacity.
 
 Default for new configurations:
 
@@ -290,7 +292,19 @@ Default for new configurations:
 77 kWh
 ```
 
-Change this value to the actual usable capacity of the configured vehicle.
+Change this value to match the configured vehicle. Until the general settings
+were saved once, Home Assistant shows a hint under **Settings → Repairs**.
+
+**Plug-in hybrids** often report less than 100 % when full and more than 0 %
+when empty. The usable energy then covers only a part of the scale:
+
+```text
+capacity = usable energy ÷ (SOC full − SOC empty) × 100
+```
+
+Example of a Kuga PHEV: 8.7 kWh usable, full at 81 %, empty at 17.5 %. Enter
+8.7 ÷ 63.5 × 100 = 13.7 kWh. With 8.7 kWh, energy and consumption would be more
+than a third too low.
 
 An incorrect capacity directly scales calculated:
 
