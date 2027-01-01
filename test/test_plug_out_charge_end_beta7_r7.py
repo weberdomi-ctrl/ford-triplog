@@ -70,6 +70,7 @@ class FakeCharge:
         self.pause_duration_seconds = 0.0
         self.completion_time = completion.isoformat() if completion else None
         self.completion_soc = 80
+        self.session_peak_soc = None
         self.last_live_charging_soc = 80
         self.charging_type = "AC_BASIC"
         self.charging_site_id = "test-site"
