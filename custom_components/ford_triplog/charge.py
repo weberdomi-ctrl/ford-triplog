@@ -45,6 +45,9 @@ class Charge:
         self.start_soc_source: str = "live_initial"
         self.completion_soc: float | None = None
         self.completion_time: str | None = None
+        # Highest level at which charging completed before it was resumed in
+        # the same plug session, e.g. topped up while preheating.
+        self.session_peak_soc: float | None = None
         self.end_soc_source: str = "live"
         self.fordpass_start_soc: float | None = None
         self.fordpass_end_soc: float | None = None
@@ -433,6 +436,7 @@ class Charge:
             "start_soc_source": self.start_soc_source,
             "completion_soc": self.completion_soc,
             "completion_time": self.completion_time,
+            "session_peak_soc": self.session_peak_soc,
             "end_soc_source": self.end_soc_source,
             "fordpass_start_soc": self.fordpass_start_soc,
             "fordpass_end_soc": self.fordpass_end_soc,
@@ -579,6 +583,7 @@ class Charge:
             charge.end_soc,
         )
         charge.completion_time = data.get("completion_time")
+        charge.session_peak_soc = data.get("session_peak_soc")
         charge.end_soc_source = data.get(
             "end_soc_source",
             "live",
