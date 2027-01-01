@@ -16,6 +16,7 @@
 ### Fixed
 - The switch **Enable Smart Trip** had no effect: short stops were always merged. Switched off, every ignition-off now ends the trip. If you switched it off earlier and still want merged trips, switch it on again.
 - The end level of a charge stays at the level reached when the vehicle tops up briefly while preheating and is unplugged slightly lower (100 %, not 98 %).
+- After repairing or deleting a trip or a charge, the sensors kept the old values until the next trip or charge.
 - Attaching a receipt in the panel, or to a break in the options, from the Home Assistant app for Android: the file field now also names the file types, like the other receipt fields.
 - The charging time was too short when FordPass moved the end of a charge from unplugging back to the end of charging: the time until unplugging was subtracted a second time. Existing charges show the correct time as well.
 - A discarded trip without driving (0 km) was recovered again at every restart of Home Assistant until the next drive.
