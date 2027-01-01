@@ -557,6 +557,10 @@ class FordTriplogCoordinator(
             return
 
         self.async_set_updated_data(data)
+        self.notify_vehicle_data_updated()
+
+    def notify_vehicle_data_updated(self) -> None:
+        """Tell the shared sensors that stored data of this vehicle changed."""
 
         try:
             vehicle_id = int(self.config.get(CONF_VEHICLE_ID) or 1)

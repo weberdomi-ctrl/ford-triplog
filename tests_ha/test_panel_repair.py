@@ -5,6 +5,7 @@ import json
 import sqlite3
 
 import pytest
+from homeassistant.helpers import entity_registry as er
 
 from .conftest import HOME, UZNACH, Car, setup_vehicle
 from .test_panel_zones import _Connection
@@ -436,3 +437,28 @@ async def test_panel_duration_after_fordpass_moved_the_end(hass, car) -> None:
             db, storage.database.vehicle_id, "2026-12"
         )
     assert [charging_duration_seconds(row) for row in rows] == [10917]
+
+
+async def test_sensors_show_a_repaired_charge(hass, car) -> None:
+    """Live 1.1.2027: end SOC repaired to 100 %, the sensors kept 98 %."""
+    entry, runtime = await setup_vehicle(hass, car)
+    storage = runtime["coordinator"].storage
+    charge = _charge("20261231T184458", "2026-12-31T18:44:58+01:00",
+                     "2027-01-01T07:01:41+01:00", 46.0, 17.41, "home_tariff",
+                     soc=(38, 98))
+    await storage.save_charge(dict(charge))
+    await storage.save_last_charge(dict(charge))
+    runtime["history"].invalidate_sensor_data()
+    runtime["coordinator"].notify_vehicle_data_updated()
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    sensor = registry.async_get_entity_id(
+        "sensor", "ford_triplog", "ford_triplog_last_charge_end_soc"
+    )
+    assert float(hass.states.get(sensor).state) == 98
+
+    result = await _repair(hass, entry, action="update_charge",
+                           charge_id=charge["charge_id"], changes={"end_soc": 100})
+    assert result.error is None, result.error
+    await hass.async_block_till_done()
+    assert float(hass.states.get(sensor).state) == 100

@@ -296,7 +296,11 @@ class TripRepairs:
                     _LOGGER.exception("Journey rebuild failed after repair for %s", day)
         if hasattr(self.storage, "synchronize_last_charge"):
             await self.storage.synchronize_last_charge()
-        self.coordinator.async_update_listeners()
+        # The sensors follow the selected vehicle and listen to this signal, not
+        # to the coordinator. Drop their snapshot first, it may be seconds old.
+        if self.history is not None and hasattr(self.history, "invalidate_sensor_data"):
+            self.history.invalidate_sensor_data()
+        self.coordinator.notify_vehicle_data_updated()
 
     def _recalculate_trip(self, data: dict[str, Any]) -> dict[str, Any]:
         trip = Trip.from_dict(dict(data))
