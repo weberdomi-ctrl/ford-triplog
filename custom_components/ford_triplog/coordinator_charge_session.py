@@ -816,6 +816,12 @@ class ChargeSessionMixin:
                 end_soc = optional_float(state.get("soc"))
             if end_soc is None:
                 end_soc = optional_float(charge.last_live_charging_soc)
+            peak_soc = optional_float(charge.session_peak_soc)
+            peak_kept = peak_soc is not None and (
+                end_soc is None or peak_soc > end_soc
+            )
+            if peak_kept:
+                end_soc = peak_soc
 
             charge.finish(
                 soc=end_soc,
@@ -831,7 +837,7 @@ class ChargeSessionMixin:
             if charge.completion_time is not None and not self.plug_entity:
                 charge.end_time = charge.completion_time
                 charge.detected_end_time = charge.completion_time
-            if charge.completion_soc is not None:
+            if charge.completion_soc is not None or peak_kept:
                 charge.end_soc_source = "charging_completed"
 
             # Retry charging-site detection at the end of the session if the

@@ -802,6 +802,17 @@ class FordTriplogCoordinator(
         # counter instead of resetting it. Compare with first fresh reading.
         charge.charging_resume_pending = True
         charge.completion_time = None
+        # A short top-up while preheating can end below the level the charge
+        # had already reached (live 1.1.2027: 100 %, then 98 % at unplugging).
+        reached = [
+            value
+            for value in (
+                optional_float(charge.session_peak_soc),
+                optional_float(charge.completion_soc),
+            )
+            if value is not None
+        ]
+        charge.session_peak_soc = max(reached, default=None)
         charge.completion_soc = None
         charge.last_live_charging_status = None
         charge.last_live_charging_updated_at = None

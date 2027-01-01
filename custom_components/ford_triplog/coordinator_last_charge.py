@@ -540,7 +540,8 @@ class LastChargeMixin:
         if local is None:
             return None
         if 0 < local - ford_last_soc <= MAX_PLUGGED_IN_SOC_LOSS and (
-            cls._unplugged_after_completion(
+            optional_float(item.get("session_peak_soc")) == local
+            or cls._unplugged_after_completion(
                 item.get("completion_time"), item.get("end_time")
             )
         ):
@@ -618,14 +619,21 @@ class LastChargeMixin:
             charge.fordpass_end_soc = last_soc
             end_soc, source = last_soc, "ford_last_charge"
             completion_soc = optional_float(charge.completion_soc)
+            peak_soc = optional_float(charge.session_peak_soc)
+            peak_kept = peak_soc is not None and peak_soc > last_soc
+            if peak_kept:
+                completion_soc = max(peak_soc, completion_soc or 0.0)
             # FordPass reports the level at unplugging. When the vehicle stayed
             # plugged in and lost energy (preheating), the charge ended higher.
             # Archived charges keep the choice made when they were saved.
             if (
                 completion_soc is not None
                 and completion_soc > last_soc
-                and cls._unplugged_after_completion(
-                    charge.completion_time, charge.end_time
+                and (
+                    peak_kept
+                    or cls._unplugged_after_completion(
+                        charge.completion_time, charge.end_time
+                    )
                 )
                 and (not archived or charge.end_soc_source == "charging_completed")
             ):
